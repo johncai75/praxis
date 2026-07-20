@@ -56,10 +56,176 @@
 - **能不能被"完成"**：有终点、可达成的是**目标**；恒定、没有终点、只能持续被践行的是**驱力/牵挂**
 - **主动认领还是被动发现**：你主动认下的取向是驱力；**被发现**的、关于自己的断言（比如"我总是要等到忍无可忍才敢说话"——这不是你选择要不要信的，是它已经在那里，只是被看见了）是**信念**
 
-## 2. 待续
+## 2. 组织性节点：直接借PARA的说法，不新造伞形概念
 
-角色的正式字段定义、边（角色之间怎么互相引用）、确认与修订机制、物理存储，下一轮继续。这一节先把"为什么是这个形状"钉死，形状对了，细节才有地基可站。
+数据域定了"是什么"，这一节定"怎么组织"——用户日常会打交道的、需要持续维护的东西，怎么分类摆放。
+
+**直接用PARA的四个词，不包一层"Workspace"之类的中间概念**——多一层用户不认识的抽象没有价值：
+
+| PARA类别 | 对应节点 | 判据 |
+|---|---|---|
+| **Project** | 新增节点类型 | 有终点、会完成——**PRD里"任务/决策驱动"（2.4）产生和维护的"任务"，在这里的实现就是Project**，两个词指同一件事 |
+| **Area** | 新增节点类型 | 无终点、持续维护 |
+| **Resource** | 复用§1.2的Output + §2.1的Material，不是新类型 | 参考资料，不分是否已提炼——Material是原始的，Output是提炼过的，PARA不做这个区分，但底层两者生命周期确实不同（Material有"用没用过"的检查，Output有可信度/演化），所以物理上仍是两个类型，只是**用户视角归为一类**，呼应设计输入包里"知识库呈现"+"原始捕获呈现"两个并列标签页 |
+| **Archive** | 不是新类型，是跨类型的状态查询视图 | Project=completed / Area=dormant / Resource=archived状态的记录汇总在一起，给用户一个地方看"沉下去的东西"——PARA里Archive本来就是个文件夹，不是第四种独立内容 |
+
+**心智理解（目标/驱力/信念，§1.3）不是PARA的一部分，是平行的"内圣"线**——但按自己已有的"有没有终点"判据，分别找到组织归属，不是孤立的第四类，也不是被Area整体吞并：
+
+- **目标**（有终点）→ 挂在**Project**下——两者是同一种性质在不同层面的表达：目标是"想达成什么"，Project是"为了达成它，操作上在做什么"
+- **驱力、信念**（无终点）→ 挂在**Area**下——同理：驱力/信念是"持续存在的内在理解"，Area是"为了照看它，操作上维持着什么"
+
+**这条挂靠只是呈现/组织关系，不改变心智理解记录的独立性**——它们依然各自是独立节点，依然走§4"发现→确认，不能自主同化"的严格流程（1.5确认制边界），只是浏览的时候不再是一个跟PARA毫无关系的孤岛，而是嵌在对应Project/Area的页面里能被看到。
+
+## 3. 六个节点类型的具体字段
+
+### 3.1 Event——PDCA单步记录
+
+**PDCA的P/D/C/A四步各自落一条独立记录，不是一次触发合成一条记录事后补字段**——"随时落盘"和"不悄悄篡改历史"两条原则放在一起，只有这个设计能同时满足：C阶段经常延迟发生（比如材料驱动的C要等材料真被用到才检查），如果去改P/D已经落盘的记录，就破坏了append-only。
+
+```
+Event {
+  event_id
+  cycle_id         这次PDCA循环的标识，P/D/C/A四条记录共享同一个cycle_id
+  phase            "P" | "D" | "C" | "A"
+  ts               时间戳（同一cycle里C可能比P/D晚很多）
+  trigger_type     十个触发之一，或子流程类型（§3提取/§4提取/§5 Tune-Compile-Debug/2.11矛盾协调）
+  source           "external_auto" | "user_input" | "system_internal"（对应PRD§1.1三种来源）
+  actor            "user" | "companion"
+  content          必填，人类可读的一句话描述，回答"发生了什么"
+  detail?          可选，结构化补充数据，供程序处理用（原候选内容、检索结果列表等）
+  refs: {
+    session_id?
+    about_id?        这次处理围绕哪个持久节点（Project/Area/Resource/心智理解记录），可空
+    parent_cycle_id? 如果这次循环是被另一个循环的A阶段触发的，指向那个循环
+  }
+}
+```
+
+`content`是必须的、给人看的摘要；`detail`是可选的、给程序用的结构化数据——没有`content`，"系统日志呈现"这个功能就只能给用户看一堆JSON，不成立。`parent_cycle_id`是"A的产出=新循环P输入"这条贯穿PRD的机制在数据层的具体实现，不是隐喻。
+
+### 3.2 Log——系统层，跟Event不是一回事
+
+Event是**语义层**——分身做了什么决策、产生了什么，能喂给Tune分析模式。Log是**系统层**——每次LLM调用的参数、耗时、成本、报错、重试，是工程运维记录。两者经常伴生，但混在一起会把运维噪音塞进"分身的决策历史"里。
+
+```
+Log {
+  log_id
+  ts
+  level              "info" | "warn" | "error"
+  related_event_id?  如果这条log对应某个Event背后的执行过程
+  detail             运维层信息：LLM调用参数/耗时/成本/报错栈/重试次数等
+}
+```
+
+### 3.3 Session——一次完整的聊天，只有一种生命周期
+
+不区分"任务型对话"和"独立对话"——所有Session都一样简单：开始、结束、聊没聊透决定有没有提取结果（跟cognlens的会话模型一致）。"能反复打开、持续存在"这个特性完全不由Session承担，交给Project/Area（一个Project/Area底下可以挂好几次独立的Session，各自互不知道对方存在）。
+
+```
+Session {
+  session_id
+  started_at
+  ended_at?    有值=已结束
+  initiator    "user" | "companion"
+  about_id?    可指向任意持久节点（Project/Area/Output/Material/心智理解记录），可空——没有具体主题的对话（比如纯情绪倾诉）留空
+  summary?     会话摘要，产出了哪些正式记录，可延迟生成
+}
+```
+
+### 3.4 Project——有终点的持续关注
+
+```
+Project {
+  project_id
+  created_at
+  status     "active" | "blocked" | "completed"
+  content    这是关于什么的
+  serves?    可选，指向它服务的目标（心智理解记录）
+}
+```
+
+对应PRD 2.4"新旧任务判断"：新Project由P阶段判定"全新任务"时创建；后续每次"旧任务延续"的循环都在读取/更新它，不是各自创建新的Project。
+
+### 3.5 Area——无终点的持续关注
+
+```
+Area {
+  area_id
+  created_at
+  status     "active" | "dormant"    没有completed——area不会"做完"，但可以搁置（呼应例行维护提醒机制）
+  content
+  serves?    可选，指向它服务的驱力（心智理解记录）
+}
+```
+
+### 3.6 Resource——Output + Material，两个已有类型的统称
+
+物理上保持§1.2/§2.1已定的两个类型不变，这里只是确认用户视角下它们同属Resource：
+
+```
+Output {
+  output_id
+  kind             "fact" | "insight" | "methodology"
+  status           "draft" | "confirmed" | "rejected" | "archived"
+  confidence?      可信度，随使用被检验（PRD §3.2 C/A阶段"巩固可信度"机制的落点）
+  content
+  derived_from     [event_id / material_id]，来源
+  evolved_from?    如果是对旧记录的精化，指向旧记录
+}
+
+Material {
+  material_id
+  status           "active" | "archived"
+  neutral_description   中性描述（PRD 2.1）
+  derived_from     event_id（材料到达事件）
+}
+```
+
+"候选"不是独立类型，就是`status: "draft"`时的别名。
+
+### 3.7 心智理解记录——目标/驱力/信念，共用一张表
+
+```
+MentalModel {
+  mm_id
+  kind         "goal" | "drive" | "belief"
+  status       "draft" | "confirmed" | "rejected" | "archived"
+  content
+  derived_from [event_id]
+  evolved_from?
+}
+```
+
+`kind="goal"`的记录习惯性关联到某个Project（该Project的`serves`字段指向它）；`kind="drive"`或`"belief"`的记录习惯性关联到某个Area。这条关联在3.4/3.5已经通过`serves`字段体现，这里不重复定义新字段。
+
+## 4. 可变性规则：两种节点，不是三种
+
+§0定的"事件不能改/沉淀产出能改/心智理解能改但要谨慎"，落到六个具体节点类型上，实际是**两个阵营**：
+
+- **主张类**（Output、MentalModel）——记录一条关于世界或关于用户的断言，**不能原地改**，修订只能新增一条+`evolved_from`指回旧的，历史留痕。这是§0"能改"的准确含义——不是编辑旧记录，是用新记录取代。
+- **操作状态类**（Project、Area、Session）——记录进行中工作/关注的当前状态，**可以直接改**（status字段更新、Session的`ended_at`从空到有值），因为它们代表的不是一条断言，真正的历史留在touch过它们的那些Event里（Event永远不可变），节点本身只需要保持"当前是什么样"。
+
+Event本身是第三种、独立于这两个阵营的——它天生不可变，不需要被归进"主张类"或"操作状态类"的讨论。Log同理，不可变，纯追加。
+
+## 5. Cycle——PDCA在Session内部怎么跑，纯后台概念，用户不需要知道
+
+一次Session（一次实时互动窗口）内部，可能发生一个或多个Cycle（一次完整的P→D→C→A），也可能因为触发了内部处理（比如§3的提取循环）而衍生出**跟这次Session完全无关**的新Cycle——纯内部处理不需要Session，因为没有跟用户实时对话。
+
+Cycle不是一个需要用户理解的概念，纯粹是Event.cycle_id/parent_cycle_id这两个字段表达出来的技术结构，不出现在任何用户可见的界面里。
+
+## 6. 术语对照：PRD ↔ 架构
+
+| PRD用词 | 架构实现 |
+|---|---|
+| 任务（2.4"任务/决策驱动"） | Project |
+| 候选 | Output/MentalModel记录的`status="draft"`状态 |
+| 目标/驱力/信念（§4） | MentalModel记录，`kind`字段区分 |
+| Fact/Insight/方法论（§3） | Output记录，`kind`字段区分 |
+| 灵感（2.3）、材料（2.1） | Material记录（灵感是更轻量的一种，物理上不单独建类型） |
+| "A的产出=新循环P输入" | Event.refs.parent_cycle_id |
+| "会话由用户自己管理" | Session列表，靠`about_id`/`initiator`筛选分组，不需要额外机制 |
 
 ## 变更记录
 
+- 2026-07-21：完整确定组织性节点骨架——直接借PARA四类命名（Project/Area/Resource/Archive），不设"Workspace"中间概念；Session统一为单一生命周期，"持续存在"的特性完全交给Project/Area承担，去掉此前设想的会话间`continues_session_id`链接；心智理解按"有无终点"分别挂靠Project（目标）/Area（驱力信念），保持独立节点身份不被吞并；Cycle确认为纯后台概念，不与Session/Project/Area并列讨论。补齐Event（content/detail分离、cycle_id/parent_cycle_id）、Log（系统层，跟Event分开）、Session、Project、Area、Output、Material、MentalModel八个节点的具体字段。新增"两种可变性阵营"规则（主张类不可原地改/操作状态类可直接改），取代逐个节点单独讨论能不能改。新增PRD↔架构术语对照表。
 - 2026-07-20：从"数字分身要做的三件事"重新推导数据域骨架（事件/沉淀产出/心智理解），不再引用融合叙事。
