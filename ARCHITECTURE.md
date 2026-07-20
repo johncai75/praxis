@@ -238,12 +238,13 @@ Cycle不是一个需要用户理解的概念，纯粹是Event.cycle_id/parent_cy
 | 灵感（2.3）、材料（2.1） | Material记录（灵感是更轻量的一种，物理上不单独建类型） |
 | "A的产出=新循环P输入" | Event.refs.parent_cycle_id |
 | "会话由用户自己管理" | Session列表，靠`about_id`/`initiator`筛选分组，不需要额外机制 |
-| 意图网络 | IntentGraph = Project + Area + serves边，外王/路由用 |
+| （PRD未直接命名，隐含在2.4"新旧任务判断"的语义关联机制里） | IntentGraph = Project + Area + serves边，外王/路由用 |
 | （新增，PRD未明确点名过） | MentalMap = 目标+驱力+信念+serves边，内圣/呈现用，跟IntentGraph靠`serves`桥接不合并 |
 | §4"对候选连续追问为什么想要这个" | MentalMap节点间的`serves`边（递归追问链） |
 
 ## 变更记录
 
+- 2026-07-21：PRD↔ARCHITECTURE深度review落地——术语对照表"意图网络"行订正为"（PRD未直接命名，隐含在2.4语义关联机制里）"，此前的写法容易让人误以为PRD原文用过"意图网络"这个词，实际这个概念是架构设计讨论中提炼出来的。PRD侧同步把全篇"心智模型"改名"心智地图"、订正2.11资源型张力检测机制（应长在任务/持续关注层，不是目标/驱力层）、§2.9补齐监控对象清单；DESIGN_INPUT侧补上此前完全没有入口的Area（持续关注）浏览位置，并入左栏"任务列表"混排展示。
 - 2026-07-21：**IntentGraph与MentalMap拆分为两张图**——此前一轮曾把"意图网络"和MentalModel合并成一个"IntentGraph"，模糊了外王/内圣的区分；现拆开：IntentGraph=Project+Area+serves边（纯路由功能，Event匹配只查这张图）；MentalMap=目标/驱力/信念+serves边（内圣呈现，§4严格确认流程，不参与路由）。两图靠`serves`边桥接（Project/Area→目标/驱力）不合并。MentalMap节点新增`term`字段（匹配/展示）与`serves`字段（递归追问链，复用跟Project/Area相同的字段名而不是另造`derives_from`，避免与`derived_from`同名易混）。Project/Area同步补`term`字段。全篇"MentalModel"改名"MentalMap"，"心智理解"改名"心智地图"。术语对照表补充IntentGraph/MentalMap两行。
 - 2026-07-21：完整确定组织性节点骨架——直接借PARA四类命名（Project/Area/Resource/Archive），不设"Workspace"中间概念；Session统一为单一生命周期，"持续存在"的特性完全交给Project/Area承担，去掉此前设想的会话间`continues_session_id`链接；心智理解按"有无终点"分别挂靠Project（目标）/Area（驱力信念），保持独立节点身份不被吞并；Cycle确认为纯后台概念，不与Session/Project/Area并列讨论。补齐Event（content/detail分离、cycle_id/parent_cycle_id）、Log（系统层，跟Event分开）、Session、Project、Area、Output、Material、MentalModel八个节点的具体字段。新增"两种可变性阵营"规则（主张类不可原地改/操作状态类可直接改），取代逐个节点单独讨论能不能改。新增PRD↔架构术语对照表。
 - 2026-07-20：从"数字分身要做的三件事"重新推导数据域骨架（事件/沉淀产出/心智理解），不再引用融合叙事。
