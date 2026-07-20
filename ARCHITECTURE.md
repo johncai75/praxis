@@ -16,7 +16,7 @@
 |---|---|---|
 | 事件 | 永久——历史就是历史 | **不能**。如果之后有新理解，是新增一条记录指回它，不是回头改这一条 |
 | 沉淀产出 | 直到被更好的取代 | **能**。今天最好的方法，明天可能被验证出更好的 |
-| 心智理解 | 随认知深化持续校准 | **能，但要谨慎**——修订它牵动的是"我以为我懂你"这件事本身 |
+| 心智地图 | 随认知深化持续校准 | **能，但要谨慎**——修订它牵动的是"我以为我懂你"这件事本身 |
 
 这个"保鲜期/能否修订"的差异，是后面所有存储、确认、检索设计的地基——不是先定了几个类别再找理由分层，是这三件事**天生**就该被区别对待。
 
@@ -48,7 +48,7 @@
 
 混在一起的代价是检索时分不清"我想知道"还是"我想用"——这不是审美偏好，是两种完全不同的调用场景。
 
-### 1.3 心智理解域（Mental Model）——分身对"你是谁、想要什么"的理解
+### 1.3 心智地图域（MentalMap）——分身对"你是谁、想要什么"的理解
 
 **判据**：对象是**使用者本人**，不是对世界的理解（那是Output），也不是对事情本身的记录（那是Event）。
 
@@ -56,11 +56,11 @@
 - **能不能被"完成"**：有终点、可达成的是**目标**；恒定、没有终点、只能持续被践行的是**驱力/牵挂**
 - **主动认领还是被动发现**：你主动认下的取向是驱力；**被发现**的、关于自己的断言（比如"我总是要等到忍无可忍才敢说话"——这不是你选择要不要信的，是它已经在那里，只是被看见了）是**信念**
 
-## 2. 组织性节点：直接借PARA的说法，不新造伞形概念
+## 2. 两张图：IntentGraph（外王/路由）与MentalMap（内圣/呈现），一条边相连
 
-数据域定了"是什么"，这一节定"怎么组织"——用户日常会打交道的、需要持续维护的东西，怎么分类摆放。
+数据域定了"是什么"，这一节定"怎么组织"——用户日常会打交道的、需要持续维护的东西，怎么分类摆放，以及**新来的事件怎么知道该归到哪**。
 
-**直接用PARA的四个词，不包一层"Workspace"之类的中间概念**——多一层用户不认识的抽象没有价值：
+**PARA四类，直接用PARA的说法，不包一层"Workspace"之类的中间概念**：
 
 | PARA类别 | 对应节点 | 判据 |
 |---|---|---|
@@ -69,12 +69,22 @@
 | **Resource** | 复用§1.2的Output + §2.1的Material，不是新类型 | 参考资料，不分是否已提炼——Material是原始的，Output是提炼过的，PARA不做这个区分，但底层两者生命周期确实不同（Material有"用没用过"的检查，Output有可信度/演化），所以物理上仍是两个类型，只是**用户视角归为一类**，呼应设计输入包里"知识库呈现"+"原始捕获呈现"两个并列标签页 |
 | **Archive** | 不是新类型，是跨类型的状态查询视图 | Project=completed / Area=dormant / Resource=archived状态的记录汇总在一起，给用户一个地方看"沉下去的东西"——PARA里Archive本来就是个文件夹，不是第四种独立内容 |
 
-**心智理解（目标/驱力/信念，§1.3）不是PARA的一部分，是平行的"内圣"线**——但按自己已有的"有没有终点"判据，分别找到组织归属，不是孤立的第四类，也不是被Area整体吞并：
+**IntentGraph（意图网络）= Project + Area + 它们之间/彼此的边**——纯粹是**外王/路由用**的功能性子图：新来的Event该归到哪个Project、哪个Area（决定Event/Session的`about_id`该填什么），靠语义比对这张图里节点的`term`/`content`来定（PRD 2.4已定的语义关联机制，比对的对象就是这张图）。这张图随Project/Area的创建自然生长，不需要额外的提取流程。
 
-- **目标**（有终点）→ 挂在**Project**下——两者是同一种性质在不同层面的表达：目标是"想达成什么"，Project是"为了达成它，操作上在做什么"
-- **驱力、信念**（无终点）→ 挂在**Area**下——同理：驱力/信念是"持续存在的内在理解"，Area是"为了照看它，操作上维持着什么"
+**MentalMap（心智地图）= 目标 + 驱力 + 信念 + 它们之间的`serves`边**——是**内圣的呈现**：不参与路由，是给用户自己看的（2.10自省驱动、设计输入包"用户图谱呈现"就是它），回答"你是谁、想要什么、相信什么"。目标虽然有终点、会挂在Project下，但它的诞生和确认走的是§4"发现→确认，涉及身份定义权"的严格流程（1.5确认制边界），跟驱力信念是一家人，留在MentalMap里，不因为有终点就被拉去跟Project合并成一张图。
 
-**这条挂靠只是呈现/组织关系，不改变心智理解记录的独立性**——它们依然各自是独立节点，依然走§4"发现→确认，不能自主同化"的严格流程（1.5确认制边界），只是浏览的时候不再是一个跟PARA毫无关系的孤岛，而是嵌在对应Project/Area的页面里能被看到。
+**两张图靠`serves`边相连，不合并成一张**：
+
+```
+IntentGraph:  Project ──serves──→ 目标(MentalMap)
+              Area    ──serves──→ 驱力(MentalMap)
+
+MentalMap内部: 目标 ──serves──→ 目标/驱力（§4递归追问链，同一个serves字段）
+```
+
+匹配Event该归到哪个Project/Area，只比对IntentGraph自己的节点，不需要连着MentalMap一起查——**这条边是两张图之间的桥，不是同一张图内部的连接**，查询范围清楚，路由不会牵动到内圣层面的敏感数据。
+
+**这条挂靠/连接关系不改变MentalMap记录的独立性**——它们依然各自是独立节点，依然走§4的严格确认流程，只是浏览的时候不再是一个跟操作层毫无关系的孤岛，而是能从对应Project/Area的页面里被看到、也能通过MentalMap自己的入口（2.10）独立浏览。
 
 ## 3. 六个节点类型的具体字段
 
@@ -95,7 +105,7 @@ Event {
   detail?          可选，结构化补充数据，供程序处理用（原候选内容、检索结果列表等）
   refs: {
     session_id?
-    about_id?        这次处理围绕哪个持久节点（Project/Area/Resource/心智理解记录），可空
+    about_id?        这次处理围绕哪个持久节点（Project/Area/Resource/MentalMap记录），可空——Project/Area的匹配靠IntentGraph（§2）
     parent_cycle_id? 如果这次循环是被另一个循环的A阶段触发的，指向那个循环
   }
 }
@@ -127,7 +137,7 @@ Session {
   started_at
   ended_at?    有值=已结束
   initiator    "user" | "companion"
-  about_id?    可指向任意持久节点（Project/Area/Output/Material/心智理解记录），可空——没有具体主题的对话（比如纯情绪倾诉）留空
+  about_id?    可指向任意持久节点（Project/Area/Output/Material/MentalMap记录），可空——没有具体主题的对话（比如纯情绪倾诉）留空
   summary?     会话摘要，产出了哪些正式记录，可延迟生成
 }
 ```
@@ -139,8 +149,9 @@ Project {
   project_id
   created_at
   status     "active" | "blocked" | "completed"
-  content    这是关于什么的
-  serves?    可选，指向它服务的目标（心智理解记录）
+  term       短名字，IntentGraph匹配/展示用（比如"ABC续约提案"）
+  content    详细描述
+  serves?    可选，指向它服务的目标（MentalMap记录）
 }
 ```
 
@@ -153,8 +164,9 @@ Area {
   area_id
   created_at
   status     "active" | "dormant"    没有completed——area不会"做完"，但可以搁置（呼应例行维护提醒机制）
-  content
-  serves?    可选，指向它服务的驱力（心智理解记录）
+  term       短名字，IntentGraph匹配/展示用
+  content    详细描述
+  serves?    可选，指向它服务的驱力（MentalMap记录）
 }
 ```
 
@@ -183,26 +195,28 @@ Material {
 
 "候选"不是独立类型，就是`status: "draft"`时的别名。
 
-### 3.7 心智理解记录——目标/驱力/信念，共用一张表
+### 3.7 MentalMap节点——目标/驱力/信念，共用一张表
 
 ```
-MentalModel {
-  mm_id
-  kind         "goal" | "drive" | "belief"
-  status       "draft" | "confirmed" | "rejected" | "archived"
-  content
-  derived_from [event_id]
-  evolved_from?
+MentalMap {
+  node_id
+  kind           "goal" | "drive" | "belief"
+  status         "draft" | "confirmed" | "rejected" | "archived"
+  term           短名字，匹配/展示用
+  content        详细描述
+  serves?        node_id，指向更深一层的目标/驱力——§4递归追问链的正式落地（"为什么想要这个"一路问到底，中间每一次回答都是一条边）；跟Project/Area指向MentalMap用的是同一个字段名，语义一致：都是"服务于更深层的动机"
+  derived_from   [event_id]，来源事件
+  evolved_from?  如果是对旧记录的精化，指向旧记录
 }
 ```
 
-`kind="goal"`的记录习惯性关联到某个Project（该Project的`serves`字段指向它）；`kind="drive"`或`"belief"`的记录习惯性关联到某个Area。这条关联在3.4/3.5已经通过`serves`字段体现，这里不重复定义新字段。
+`kind="goal"`的记录被某个Project的`serves`字段指向（IntentGraph→MentalMap的桥）；`kind="drive"`的记录被某个Area的`serves`字段指向。信念不参与这条桥接——它是被发现的、关于自己的断言，不是"你能把事情归到它下面"的路由目标，只存在于MentalMap内部，可能通过`serves`跟更深的目标/驱力发生关联。
 
 ## 4. 可变性规则：两种节点，不是三种
 
-§0定的"事件不能改/沉淀产出能改/心智理解能改但要谨慎"，落到六个具体节点类型上，实际是**两个阵营**：
+§0定的"事件不能改/沉淀产出能改/心智地图能改但要谨慎"，落到六个具体节点类型上，实际是**两个阵营**：
 
-- **主张类**（Output、MentalModel）——记录一条关于世界或关于用户的断言，**不能原地改**，修订只能新增一条+`evolved_from`指回旧的，历史留痕。这是§0"能改"的准确含义——不是编辑旧记录，是用新记录取代。
+- **主张类**（Output、MentalMap）——记录一条关于世界或关于用户的断言，**不能原地改**，修订只能新增一条+`evolved_from`指回旧的，历史留痕。这是§0"能改"的准确含义——不是编辑旧记录，是用新记录取代。
 - **操作状态类**（Project、Area、Session）——记录进行中工作/关注的当前状态，**可以直接改**（status字段更新、Session的`ended_at`从空到有值），因为它们代表的不是一条断言，真正的历史留在touch过它们的那些Event里（Event永远不可变），节点本身只需要保持"当前是什么样"。
 
 Event本身是第三种、独立于这两个阵营的——它天生不可变，不需要被归进"主张类"或"操作状态类"的讨论。Log同理，不可变，纯追加。
@@ -218,14 +232,18 @@ Cycle不是一个需要用户理解的概念，纯粹是Event.cycle_id/parent_cy
 | PRD用词 | 架构实现 |
 |---|---|
 | 任务（2.4"任务/决策驱动"） | Project |
-| 候选 | Output/MentalModel记录的`status="draft"`状态 |
-| 目标/驱力/信念（§4） | MentalModel记录，`kind`字段区分 |
+| 候选 | Output/MentalMap记录的`status="draft"`状态 |
+| 目标/驱力/信念（§4） | MentalMap记录，`kind`字段区分 |
 | Fact/Insight/方法论（§3） | Output记录，`kind`字段区分 |
 | 灵感（2.3）、材料（2.1） | Material记录（灵感是更轻量的一种，物理上不单独建类型） |
 | "A的产出=新循环P输入" | Event.refs.parent_cycle_id |
 | "会话由用户自己管理" | Session列表，靠`about_id`/`initiator`筛选分组，不需要额外机制 |
+| 意图网络 | IntentGraph = Project + Area + serves边，外王/路由用 |
+| （新增，PRD未明确点名过） | MentalMap = 目标+驱力+信念+serves边，内圣/呈现用，跟IntentGraph靠`serves`桥接不合并 |
+| §4"对候选连续追问为什么想要这个" | MentalMap节点间的`serves`边（递归追问链） |
 
 ## 变更记录
 
+- 2026-07-21：**IntentGraph与MentalMap拆分为两张图**——此前一轮曾把"意图网络"和MentalModel合并成一个"IntentGraph"，模糊了外王/内圣的区分；现拆开：IntentGraph=Project+Area+serves边（纯路由功能，Event匹配只查这张图）；MentalMap=目标/驱力/信念+serves边（内圣呈现，§4严格确认流程，不参与路由）。两图靠`serves`边桥接（Project/Area→目标/驱力）不合并。MentalMap节点新增`term`字段（匹配/展示）与`serves`字段（递归追问链，复用跟Project/Area相同的字段名而不是另造`derives_from`，避免与`derived_from`同名易混）。Project/Area同步补`term`字段。全篇"MentalModel"改名"MentalMap"，"心智理解"改名"心智地图"。术语对照表补充IntentGraph/MentalMap两行。
 - 2026-07-21：完整确定组织性节点骨架——直接借PARA四类命名（Project/Area/Resource/Archive），不设"Workspace"中间概念；Session统一为单一生命周期，"持续存在"的特性完全交给Project/Area承担，去掉此前设想的会话间`continues_session_id`链接；心智理解按"有无终点"分别挂靠Project（目标）/Area（驱力信念），保持独立节点身份不被吞并；Cycle确认为纯后台概念，不与Session/Project/Area并列讨论。补齐Event（content/detail分离、cycle_id/parent_cycle_id）、Log（系统层，跟Event分开）、Session、Project、Area、Output、Material、MentalModel八个节点的具体字段。新增"两种可变性阵营"规则（主张类不可原地改/操作状态类可直接改），取代逐个节点单独讨论能不能改。新增PRD↔架构术语对照表。
 - 2026-07-20：从"数字分身要做的三件事"重新推导数据域骨架（事件/沉淀产出/心智理解），不再引用融合叙事。
