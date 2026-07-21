@@ -171,7 +171,7 @@ areas/
         └── 自我成长/
 ```
 
-用户可以直接采纳、改名、删除、重组、新增——一旦创建，所有Area走同一套规则，没有"默认的"和"用户建的"这种特殊身份区分，包括"成事"/"修心"这两个顶层分支本身也能被改名或拍平。具体机制描述见PRD §2冷启动部分。
+用户可以直接采纳、改名、删除、重组、新增——一旦创建，所有Area走同一套规则，没有"默认的"和"用户建的"这种特殊身份区分，包括"成事"/"修心"这两个顶层分支本身也能被改名或拍平。**这几个默认Area的创建本身也走Event**（`source: system_internal`）——不是App安装时凭空写死的数据，是冷启动流程触发的一次系统内部处理产生的记录，跟"Event队列是运行骨架，一切节点变化都留痕"这条原则保持一致，不搞特殊。具体机制描述见PRD §2冷启动部分。
 
 ### 2.7 UMG：对`resources/{motive,belief}`的聚合查询，靠`.wai/umg_index.md`加速
 
@@ -204,13 +204,13 @@ UMG允许偏差；**Profile必须是被确认过的**——两者的更新规则
 Focus（左栏2-3项高亮、2.5状态报告驱动的快照）**不是持久化的文件**，是请求时对"`.wai`里的Profile/索引 + Area/Project活动信号"现算出来的结果——它依赖的数据（Profile、UMG索引）物理上存在`.wai`，但Focus结果本身从不落盘，每次要用就现算，不产生新文件。排序信号有两个：
 
 1. **活跃度**——这个Area/Project最近有没有Event在动
-2. **UMG关联度**——通过`serves`边，这个Area/Project是不是正服务于一个当前被强调的motive
+2. **UMG关联度**——通过`serves`边，这个Area/Project是不是正服务于一个当前被强调的motive/belief——**判断时沿`serves`链一路传导，不是只看直接一跳**：一个Project直接服务的motive哪怕本身不算"当前被强调"，只要这条链再往下几层连到了一个被强调的belief或更深motive，也该算数，避免多跳链条中间的节点拿不到该有的助推
 
-一个Project哪怕本周活跃度不是最高，只要它服务的motive正被反复关注，也该被拉进Focus；反过来，活跃度很高但跟任何motive都没关联的东西，排序上不该天然占优。两个信号具体怎么加权本轮不细定，这里只定规则形状：不是纯活跃度单一信号。不落盘意味着不需要操心"什么时候该刷新"这类问题——每次要用就现算。
+一个Project哪怕本周活跃度不是最高，只要它背后的链条上有正被反复关注的内容，也该被拉进Focus；反过来，活跃度很高但跟任何motive/belief都没关联的东西，排序上不该天然占优。两个信号具体怎么加权本轮不细定，这里只定规则形状：不是纯活跃度单一信号。不落盘意味着不需要操心"什么时候该刷新"这类问题——每次要用就现算。
 
 ## 3. 节点类型的具体字段
 
-**这些字段块就是对应物理文件的frontmatter schema**——`_project.md`的frontmatter对应Project{...}的字段，`resources/{kind}/*.md`每个文件的frontmatter对应Output{...}的字段，`_area.md`对应Area{...}，以此类推。**唯一的例外是Event和Log**：它们不是"一个节点一个文件"，是`events.jsonl`/`logs.jsonl`里的一行，每行是一个匹配该schema的JSON对象，不是frontmatter形式——一个是"大量、高频、需要顺序追加"的日志类数据，一个是"少量、需要独立浏览/编辑"的记录类数据，物理存储形式跟着这个差异走，不强行统一成一种格式。
+**这些字段块基本就是对应物理文件的frontmatter schema**——`_project.md`的frontmatter对应Project{...}的字段，`resources/{kind}/*.md`每个文件的frontmatter对应Output{...}的字段，`_area.md`对应Area{...}，以此类推。**两类例外**：①Event和Log不是"一个节点一个文件"，是`events.jsonl`/`logs.jsonl`里的一行，每行是一个匹配该schema的JSON对象，不是frontmatter形式——一个是"大量、高频、需要顺序追加"的日志类数据，一个是"少量、需要独立浏览/编辑"的记录类数据，物理存储形式跟着这个差异走，不强行统一成一种格式；②Project/Area的`parent_area_id?`/`parent_project_id?`是逻辑字段而非真实frontmatter字段，文件backend里父子关系由文件夹嵌套路径表达，见3.4/3.5的具体说明。
 
 ### 3.1 Event——PDCA单步记录
 
@@ -268,8 +268,8 @@ Session {
 ```
 Project {
   project_id
-  parent_area_id?      可选，直接挂在哪个Area下面（跟parent_project_id二选一，不会同时有值）
-  parent_project_id?   可选，如果这是某个更大Project拆出来的子Project
+  parent_area_id?      逻辑字段，可选，直接挂在哪个Area下面（跟parent_project_id二选一，不会同时有值）
+  parent_project_id?   逻辑字段，可选，如果这是某个更大Project拆出来的子Project
   created_at
   status     "active" | "blocked" | "completed"
   term       短名字，匹配/展示用（比如"ABC续约提案"）
@@ -278,6 +278,8 @@ Project {
 }
 ```
 
+**`parent_area_id?`/`parent_project_id?`是逻辑schema，不是文件backend里真实存在的frontmatter字段**——在§3.8的文件物理存储里，父子关系已经由文件夹嵌套路径表达（`_project.md`在哪个文件夹下面，就是它的父节点），不需要在frontmatter里冗余记一份、也不需要维护"路径和字段两边要保持一致"这种额外约束；这两个字段只在改用数据库一类没有"路径"概念的backend时才需要真正落成存储字段，这里保留是为了给出完整的逻辑关系定义，不代表文件backend也要物理写出这两行。
+
 对应PRD 3.4"新旧任务判断"：新Project由P阶段判定"全新任务"时创建，同时判断该挂在哪个已有Area下（没有合适的才新建，见§2.6）。**父Project的完成状态不从子Project完成度自动计算**——子Project都完成了，父Project该不该结项由PRD 3.9例行维护提醒去提示，不做强制的进度条逻辑。
 
 ### 3.5 Area——无终点，可以递归嵌套
@@ -285,7 +287,7 @@ Project {
 ```
 Area {
   area_id
-  parent_area_id?   可选，如果嵌套在另一个Area下面（顶层Area这个字段为空）
+  parent_area_id?   逻辑字段，可选，如果嵌套在另一个Area下面（顶层Area这个字段为空），跟Project同理，文件backend里由路径表达，不是真实frontmatter字段
   created_at
   status     "active" | "dormant"    没有completed——area不会"做完"，但可以搁置
   term       短名字，匹配/展示用
@@ -314,7 +316,7 @@ Output {
   content
   derived_from     [event_id / material_id]，来源，必须能一路追溯到原始层（§2.7）
   evolved_from?    如果是对旧记录的精化，指向旧记录
-  serves?          仅kind=motive有意义，指向更深一层的belief（追问链，"为什么想要这个"一路问到底）
+  serves?          仅kind=motive有意义，指向追问链的下一环——可能是更深一层的motive（"为什么想要这个"往往要问好几轮才到底），也可能直接是链条终点的belief，不是只能指向belief
 }
 ```
 
@@ -401,14 +403,14 @@ Cycle不是一个需要用户理解的概念，纯粹是Event.cycle_id/parent_cy
 
 | PRD用词 | 架构实现 |
 |---|---|
-| 任务（2.4"任务/决策驱动"） | Project（现在字面相同，不再需要翻译层） |
+| 任务（3.4"任务/决策驱动"） | Project（现在字面相同，不再需要翻译层） |
 | 候选 | Output记录的`status="draft"`状态 |
-| 内圣产出（§4，动机/信念） | Output记录，`kind∈{motive,belief}` |
-| Fact/Insight/方法论/原则（§3） | Output记录，`kind∈{fact,insight,methodology,principle}` |
-| 灵感（2.3）、材料（2.1） | Material记录（灵感是更轻量的一种，物理上不单独建类型） |
+| 内圣产出（§4.3-4.4，动机/信念） | Output记录，`kind∈{motive,belief}` |
+| Fact/Insight/方法论/原则（§4.1-4.2） | Output记录，`kind∈{fact,insight,methodology,principle}` |
+| 灵感（3.3）、材料（3.1） | Material记录（灵感是更轻量的一种，物理上不单独建类型） |
 | "A的产出=新循环P输入" | Event.refs.parent_cycle_id |
 | "会话由用户自己管理" | Session列表，靠`about_id`/`initiator`筛选分组，可重开 |
-| （PRD未直接命名，隐含在2.4"新旧任务判断"的语义关联机制里） | Area/Project的容器结构+祖先链检索，外王/路由用 |
+| （PRD未直接命名，隐含在3.4"新旧任务判断"的语义关联机制里） | Area/Project的容器结构+祖先链检索，外王/路由用 |
 | UMG | 对整棵树`resources/{motive,belief}`的聚合查询，靠`.wai/umg_index.md`加速，见§2.7 |
 | Profile | `.wai/profile.md`，确认过的事实层摘要，见§2.8 |
 | Focus | 不落盘的实时排序结果，读取`.wai`里的数据现算，见§2.9 |
@@ -419,6 +421,7 @@ Cycle不是一个需要用户理解的概念，纯粹是Event.cycle_id/parent_cy
 
 ## 变更记录
 
+- 2026-07-21：**三份文档深度review落地（6处）**：①术语对照表4行残留PRD重编号前的旧章节号（"任务(2.4)"应为3.4，"Fact/Insight(§3)"应为§4.1-4.2，"灵感(2.3)/材料(2.1)"应为3.3/3.1，"2.4新旧任务判断"应为3.4），逐一订正；②Project/Area的`parent_area_id?`/`parent_project_id?`字段补充说明：这是逻辑schema，文件backend里父子关系已经由文件夹路径表达，不是真实写出的frontmatter字段，避免跟§3.8的物理存储设计打架，§3intro同步补这条例外；③Output的`serves?`字段注释订正——此前只说"指向belief"，但追问链常常要经过好几层motive才到belief，改成"指向下一环，可能是更深一层motive也可能直接是belief"；④Focus的"UMG关联度"补充"沿serves链传导，不是只看直接一跳"，避免多跳链条中间节点拿不到该有的助推；⑤默认领域骨架的创建补一句"本身也走Event（system_internal）"，保持跟"Event队列是运行骨架"这条核心原则一致，不是凭空写死的数据；⑥DESIGN_INPUT侧会话列表的"Project/Area标签"设计遗漏了`about_id`可以指向Resource记录这种情况（比如自省驱动深挖某条方法论/信念产生的会话），补充标签定义和分组时的处理方式。
 - 2026-07-21：跟随PRD章节重组（十个触发+矛盾协调从§2.x移到新的§3.1-3.11；外王/内圣提取+UMG/Profile合成从原§3/§4合并重编为新§4.1-4.5）同步更新本文档里所有引向PRD具体小节的交叉引用；架构文档自己的§2.x编号不受影响。
 - 2026-07-21：**`.wai`重新定位为摘要与索引层，默认领域骨架改为"成事/修心"**。①`.wai`不再存放任何原始内容（去掉`sessions/`和`resources/{motive,belief}/`），只存`profile.md`（摘要）、`self_facts.md`（轻量自我事实）、`umg_index.md`（指向全树motive/belief原始记录物理位置的索引，加速查询用，不是权威数据源）；②无`about_id`的会话不再默认落进`.wai`，改落进默认骨架"修心"分支下的"情绪与反思"子Area——这是一个真实、可浏览的Area，不是隐藏目录的一部分；③默认领域骨架从"工作/生活/自我提升"三个并列分类，改为"成事（对外）/修心（对内）"两条主干各自展开子Area（成事→工作；修心→健康/情绪与反思/自我成长），直接呼应外王/内圣的分类但用日常措辞命名；④Focus明确读取`.wai`里的Profile/索引作为计算输入，但Focus结果本身依然不落盘；⑤§3新增说明：节点字段块即对应物理文件的frontmatter schema，Event/Log是唯一例外（JSONL逐行，不是frontmatter）；⑥§3.8物理存储映射同步展开默认骨架的实际目录形状。
 - 2026-07-21：**第二轮结构性重写——撤掉Domain和MentalMap/InnerSelf两个独立类型，收敛成Area/Project递归嵌套+UMG聚合查询**。①Domain退休：不再是独立类型，顶层"领域"就是没有父节点的Area；Area/Project都改为可递归嵌套（`parent_area_id`/`parent_project_id`），包含关系不对称——Project不能包含子Area（有终点装不下无终点）；②Task改名回Project（讨论后期确认这个名字更贴合"可能递归包含自身"这个特性，不像Task那样带"原子不可再分"的语感）；③MentalMap/InnerSelf彻底撤销为独立节点类型，`goal`/`drive`两个kind被移除（Project自身的term/content就是显性目标，不需要单独记录；驱力被motive吸收），只保留`motive`/`belief`两个kind，成为Output的`kind`枚举的一部分，不再是独立类型；④Resource的六个kind（fact/insight/methodology/principle/motive/belief）平铺存放在`resources/`下，不设"层"这种中间目录（那是分析用的脚手架，不是存储结构）；⑤materials独立于resources之外，成为容器的第五个槽位；⑥新增`.wai`隐藏目录（纯内省内容默认落点）、`inbox`（未认领材料，原`_unclaimed`改名去掉下划线）、默认领域骨架（工作/生活/自我提升，冷启动建议）；⑦新增UMG/Profile/Focus三层机制：UMG是对全树`resources/{motive,belief}`的聚合查询（不是新存储，含未confirmed候选，允许偏差）；Profile是持久化的、确认过的事实层摘要（只取UMG里已confirmed的部分+轻量自我事实，更新走确认不是自动覆盖）；Focus不落盘，是活跃度+UMG关联度的实时查询结果；⑧§3/§4提取循环的输入列表合并统一，一次信号同时检查外王/内圣两个方向，不按触发来源预先分流；⑨新增§3.8物理存储映射，把讨论中定下的完整目录约定固化进文档；⑩可变性规则从两种模式扩展为三种，新增"确认后覆盖类"专门描述Profile的更新方式。
