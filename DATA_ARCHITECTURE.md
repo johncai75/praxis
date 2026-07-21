@@ -1,5 +1,7 @@
-# Praxis（知行）架构设计文档
+# Praxis（知行）数据架构文档
 
+> **范围声明（2026-07-21）**：本文档只回答"数据长什么样、存在哪、怎么组织"——数据域、节点schema、物理存储映射、可变性规则。**不覆盖"代码怎么跑、系统怎么部署、LLM怎么被调用"**，这一层单独见[`SYSTEM_ARCHITECTURE.md`](SYSTEM_ARCHITECTURE.md)。本文档原名`ARCHITECTURE.md`，改名是因为原名暗示"覆盖全部架构"，但实际内容一直只是数据模型——先把名字改准确，再把缺的运行时架构补齐，不让一份文档背它管不了的范围。
+>
 > 历史：此前的架构设计以"融合ex-cort与cognlens2并超越两者"为立项前提，产出见姊妹仓库`ex-cort/archive/APP_ARCHITECTURE_v1_fusion.md`（2026-07-20归档）。本文档不再以那个前提为出发点——见下方§0。本项目于2026-07-20从ex-cort仓库独立出来，成为`D:\AI_workspace`下与`ex-cort`、`cognlens2`并列的独立项目。2026-07-21进行过一轮结构性重写（详见变更记录）：撤掉独立的Domain类型和MentalMap/InnerSelf类型，收敛成Area+Project两种可递归嵌套的节点，内圣内容（motive/belief）变成Resource的两种`kind`，UMG/Profile/Focus三层机制取代此前零散的"心智地图浏览"设想。
 
 ## 0. 起点：一个数字分身要做的三件事
@@ -421,6 +423,7 @@ Cycle不是一个需要用户理解的概念，纯粹是Event.cycle_id/parent_cy
 
 ## 变更记录
 
+- 2026-07-21：**文档改名`ARCHITECTURE.md`→`DATA_ARCHITECTURE.md`，新增姊妹文档`SYSTEM_ARCHITECTURE.md`**——原名暗示"覆盖全部架构"，但内容一直只是数据域/节点schema/物理存储这一层，没有系统怎么运行、LLM怎么被调用、Event总线怎么实现这些运行时架构。改名让文档名字精确反映实际范围，运行时这一层单独开新文档，不塞进这份已经很长的数据模型文档里。
 - 2026-07-21：**三份文档深度review落地（6处）**：①术语对照表4行残留PRD重编号前的旧章节号（"任务(2.4)"应为3.4，"Fact/Insight(§3)"应为§4.1-4.2，"灵感(2.3)/材料(2.1)"应为3.3/3.1，"2.4新旧任务判断"应为3.4），逐一订正；②Project/Area的`parent_area_id?`/`parent_project_id?`字段补充说明：这是逻辑schema，文件backend里父子关系已经由文件夹路径表达，不是真实写出的frontmatter字段，避免跟§3.8的物理存储设计打架，§3intro同步补这条例外；③Output的`serves?`字段注释订正——此前只说"指向belief"，但追问链常常要经过好几层motive才到belief，改成"指向下一环，可能是更深一层motive也可能直接是belief"；④Focus的"UMG关联度"补充"沿serves链传导，不是只看直接一跳"，避免多跳链条中间节点拿不到该有的助推；⑤默认领域骨架的创建补一句"本身也走Event（system_internal）"，保持跟"Event队列是运行骨架"这条核心原则一致，不是凭空写死的数据；⑥DESIGN_INPUT侧会话列表的"Project/Area标签"设计遗漏了`about_id`可以指向Resource记录这种情况（比如自省驱动深挖某条方法论/信念产生的会话），补充标签定义和分组时的处理方式。
 - 2026-07-21：跟随PRD章节重组（十个触发+矛盾协调从§2.x移到新的§3.1-3.11；外王/内圣提取+UMG/Profile合成从原§3/§4合并重编为新§4.1-4.5）同步更新本文档里所有引向PRD具体小节的交叉引用；架构文档自己的§2.x编号不受影响。
 - 2026-07-21：**`.wai`重新定位为摘要与索引层，默认领域骨架改为"成事/修心"**。①`.wai`不再存放任何原始内容（去掉`sessions/`和`resources/{motive,belief}/`），只存`profile.md`（摘要）、`self_facts.md`（轻量自我事实）、`umg_index.md`（指向全树motive/belief原始记录物理位置的索引，加速查询用，不是权威数据源）；②无`about_id`的会话不再默认落进`.wai`，改落进默认骨架"修心"分支下的"情绪与反思"子Area——这是一个真实、可浏览的Area，不是隐藏目录的一部分；③默认领域骨架从"工作/生活/自我提升"三个并列分类，改为"成事（对外）/修心（对内）"两条主干各自展开子Area（成事→工作；修心→健康/情绪与反思/自我成长），直接呼应外王/内圣的分类但用日常措辞命名；④Focus明确读取`.wai`里的Profile/索引作为计算输入，但Focus结果本身依然不落盘；⑤§3新增说明：节点字段块即对应物理文件的frontmatter schema，Event/Log是唯一例外（JSONL逐行，不是frontmatter）；⑥§3.8物理存储映射同步展开默认骨架的实际目录形状。

@@ -16,9 +16,10 @@
 
 ## 文档
 
-- [`PRD.md`](PRD.md)——产品需求：十个核心触发点、PDCA处理框架、外王/内圣产出提取规则、App自我优化、路线图、用户旅程
+- [`PRD.md`](PRD.md)——产品需求：十个核心触发点+分身自主完成的工作、PDCA处理框架、外王/内圣产出提取规则、UMG/Profile合成、系统自主进化、路线图、用户旅程
 - [`DESIGN_INPUT.md`](DESIGN_INPUT.md)——界面设计输入包：左中右三栏信息架构、文案清单、组件级约束清单
-- [`ARCHITECTURE.md`](ARCHITECTURE.md)——架构设计（待展开，PRD先行）
+- [`DATA_ARCHITECTURE.md`](DATA_ARCHITECTURE.md)——数据架构：数据域、节点schema、物理存储映射、可变性规则（原名`ARCHITECTURE.md`，2026-07-21改名以准确反映范围——只管数据长什么样，不管系统怎么跑）
+- [`SYSTEM_ARCHITECTURE.md`](SYSTEM_ARCHITECTURE.md)——系统架构（骨架阶段）：系统拓扑、LLM交互架构、Event处理Runtime、检索技术实现，基础决策（本地优先/客户端云端）待确认
 
 ## 命名
 
@@ -26,4 +27,5 @@
 
 ## 变更记录
 
+- 2026-07-21：`ARCHITECTURE.md`改名`DATA_ARCHITECTURE.md`（范围一直只是数据模型，改名反映实际范围），新增`SYSTEM_ARCHITECTURE.md`（运行时架构，骨架阶段，基础决策待确认）。文档列表同步更新。
 - 2026-07-20：项目独立成立，从`ex-cort`仓库迁出`PRD.md`（原`PRAXIS_PRD.md`）、`ARCHITECTURE.md`（原`PRAXIS_ARCHITECTURE.md`）、`DESIGN_INPUT.md`（原`PRAXIS_DESIGN_INPUT.md`），文件内交叉引用同步更新。
