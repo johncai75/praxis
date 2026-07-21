@@ -70,7 +70,7 @@
 | 类型 | 判据 | 说明 |
 |---|---|---|
 | **Area** | 无终点、持续维护 | ex-cort的domain/subdomain——比如"工作""客户交付"；`status`只有`active`/`dormant`，没有`completed`；可以递归嵌套子Area |
-| **Project** | 有终点、会完成 | **PRD"任务/决策驱动"（2.4）产生和维护的"任务"，在这里的实现就是Project**，两个词现在指同一件事；可以有`parent_project_id`，大Project拆成多个子Project |
+| **Project** | 有终点、会完成 | **PRD"任务/决策驱动"（3.4）产生和维护的"任务"，在这里的实现就是Project**，两个词现在指同一件事；可以有`parent_project_id`，大Project拆成多个子Project |
 
 **包含关系不对称，理由是生命周期兼容性**：
 
@@ -95,7 +95,7 @@
 
 加上容器自己的元数据文件`_area.md`/`_project.md`。这七个名字（`areas`/`projects`/`resources`/`sessions`/`materials`/`_area.md`/`_project.md`）是保留字，子节点命名不能跟它们重复。
 
-**唯一的硬性数量约束：Project至少有一个Session**——因为2.4"任务/决策驱动"的输入本来就是"用户描述的一件事"，Project的诞生天然对应至少一次交互。除此之外所有槽位对Area和Project都完全可选，没有下限——一个Area完全可以永远不长出`projects/`，只靠对话和沉淀维持（比如一个纯粹的持续关注）；一个Project也完全可以没有`resources/`（沿用祖先链里已有的沉淀，自己不产生新的）。
+**唯一的硬性数量约束：Project至少有一个Session**——因为PRD 3.4"任务/决策驱动"的输入本来就是"用户描述的一件事"，Project的诞生天然对应至少一次交互。除此之外所有槽位对Area和Project都完全可选，没有下限——一个Area完全可以永远不长出`projects/`，只靠对话和沉淀维持（比如一个纯粹的持续关注）；一个Project也完全可以没有`resources/`（沿用祖先链里已有的沉淀，自己不产生新的）。
 
 **Session的归属规则**：物理位置只看`about_id`指向哪个具体节点，放进那个节点自己的`sessions/`——不因为是"某个子节点的会话"就往上冒泡。`about_id`为空的会话（比如没有明确对象的情绪表达）默认落进默认领域骨架里"修心"分支下的"情绪与反思"子Area（见2.6），**不落进`.wai`**——`.wai`不装任何原始内容，只装摘要和索引，见2.4。
 
@@ -220,7 +220,7 @@ Event {
   cycle_id         这次PDCA循环的标识，P/D/C/A四条记录共享同一个cycle_id
   phase            "P" | "D" | "C" | "A"
   ts               时间戳（同一cycle里C可能比P/D晚很多）
-  trigger_type     十个触发之一，或子流程类型（§3提取/§4提取/§5 Tune-Compile-Debug/2.11矛盾协调/Profile合成）
+  trigger_type     十个触发之一，或子流程类型（PRD§4.2外王提取/§4.4内圣提取/§5 Tune-Compile-Debug/PRD 3.11矛盾协调/§4.5 Profile合成）
   source           "external_auto" | "user_input" | "system_internal"
   actor            "user" | "companion"
   content          必填，人类可读的一句话描述，回答"发生了什么"
@@ -261,7 +261,7 @@ Session {
 }
 ```
 
-**连带简化**：PRD§2.2情绪驱动A阶段"效果不好→跟用户商量是否续聊"，如果用户选择直接重开这个Session，上下文天然都在，不需要`parent_cycle_id`这类跨会话承接机制；只有用户明确选择"另起一个"时才用得上——两条路径并存。
+**连带简化**：PRD§3.2情绪驱动A阶段"效果不好→跟用户商量是否续聊"，如果用户选择直接重开这个Session，上下文天然都在，不需要`parent_cycle_id`这类跨会话承接机制；只有用户明确选择"另起一个"时才用得上——两条路径并存。
 
 ### 3.4 Project——有终点，可以递归嵌套
 
@@ -278,7 +278,7 @@ Project {
 }
 ```
 
-对应PRD 2.4"新旧任务判断"：新Project由P阶段判定"全新任务"时创建，同时判断该挂在哪个已有Area下（没有合适的才新建，见§2.6）。**父Project的完成状态不从子Project完成度自动计算**——子Project都完成了，父Project该不该结项由§2.9例行维护提醒去提示，不做强制的进度条逻辑。
+对应PRD 3.4"新旧任务判断"：新Project由P阶段判定"全新任务"时创建，同时判断该挂在哪个已有Area下（没有合适的才新建，见§2.6）。**父Project的完成状态不从子Project完成度自动计算**——子Project都完成了，父Project该不该结项由PRD 3.9例行维护提醒去提示，不做强制的进度条逻辑。
 
 ### 3.5 Area——无终点，可以递归嵌套
 
@@ -300,7 +300,7 @@ Area {
 Material {
   material_id
   status           "active" | "archived"
-  neutral_description   中性描述（PRD 2.1）
+  neutral_description   中性描述（PRD 3.1）
   derived_from     event_id（材料到达事件）
 }
 
@@ -309,7 +309,7 @@ Output {
   kind             "fact" | "insight" | "methodology" | "principle" | "motive" | "belief"
   status           "draft" | "confirmed" | "rejected" | "archived"
   origin?          "stated" | "inferred"——用户明说的，还是系统从反复出现的模式里推断出来的；belief几乎总是inferred，fact/motive两种都可能
-  confidence?      可信度，随使用被检验（PRD §3.2 C/A阶段"巩固可信度"机制的落点）
+  confidence?      可信度，随使用被检验（PRD §4.2 C/A阶段"巩固可信度"机制的落点）
   term?            短名字，匹配/展示用——motive/belief需要，fact/insight/methodology/principle一般不用但字段通用
   content
   derived_from     [event_id / material_id]，来源，必须能一路追溯到原始层（§2.7）
@@ -320,7 +320,7 @@ Output {
 
 **物理位置就是产生它的那个容器**（Area/Project自己的`resources/{kind}/`），跨容器复用靠§2.2的祖先链查询规则，不新增归属字段。"候选"不是独立类型，是`status: "draft"`时的别名。
 
-**是否用过哪个Output不需要在Project上另开字段维护**——2.4 D阶段"若用了已有方法，记一次使用"、2.10"应用到当前任务"，都在Event.detail里写一个约定字段`applied_output_id`，查询"这个Project用过哪些方法"就是`WHERE about_id=project_id AND detail.applied_output_id存在`，反过来按`applied_output_id`分组就是Output的使用计数——一条Event记录同时喂给两个需求。
+**是否用过哪个Output不需要在Project上另开字段维护**——PRD 3.4 D阶段"若用了已有方法，记一次使用"、3.10"应用到当前任务"，都在Event.detail里写一个约定字段`applied_output_id`，查询"这个Project用过哪些方法"就是`WHERE about_id=project_id AND detail.applied_output_id存在`，反过来按`applied_output_id`分组就是Output的使用计数——一条Event记录同时喂给两个需求。
 
 ### 3.7 `.wai`三个文件：self_facts / Profile / UMG索引
 
@@ -419,6 +419,7 @@ Cycle不是一个需要用户理解的概念，纯粹是Event.cycle_id/parent_cy
 
 ## 变更记录
 
+- 2026-07-21：跟随PRD章节重组（十个触发+矛盾协调从§2.x移到新的§3.1-3.11；外王/内圣提取+UMG/Profile合成从原§3/§4合并重编为新§4.1-4.5）同步更新本文档里所有引向PRD具体小节的交叉引用；架构文档自己的§2.x编号不受影响。
 - 2026-07-21：**`.wai`重新定位为摘要与索引层，默认领域骨架改为"成事/修心"**。①`.wai`不再存放任何原始内容（去掉`sessions/`和`resources/{motive,belief}/`），只存`profile.md`（摘要）、`self_facts.md`（轻量自我事实）、`umg_index.md`（指向全树motive/belief原始记录物理位置的索引，加速查询用，不是权威数据源）；②无`about_id`的会话不再默认落进`.wai`，改落进默认骨架"修心"分支下的"情绪与反思"子Area——这是一个真实、可浏览的Area，不是隐藏目录的一部分；③默认领域骨架从"工作/生活/自我提升"三个并列分类，改为"成事（对外）/修心（对内）"两条主干各自展开子Area（成事→工作；修心→健康/情绪与反思/自我成长），直接呼应外王/内圣的分类但用日常措辞命名；④Focus明确读取`.wai`里的Profile/索引作为计算输入，但Focus结果本身依然不落盘；⑤§3新增说明：节点字段块即对应物理文件的frontmatter schema，Event/Log是唯一例外（JSONL逐行，不是frontmatter）；⑥§3.8物理存储映射同步展开默认骨架的实际目录形状。
 - 2026-07-21：**第二轮结构性重写——撤掉Domain和MentalMap/InnerSelf两个独立类型，收敛成Area/Project递归嵌套+UMG聚合查询**。①Domain退休：不再是独立类型，顶层"领域"就是没有父节点的Area；Area/Project都改为可递归嵌套（`parent_area_id`/`parent_project_id`），包含关系不对称——Project不能包含子Area（有终点装不下无终点）；②Task改名回Project（讨论后期确认这个名字更贴合"可能递归包含自身"这个特性，不像Task那样带"原子不可再分"的语感）；③MentalMap/InnerSelf彻底撤销为独立节点类型，`goal`/`drive`两个kind被移除（Project自身的term/content就是显性目标，不需要单独记录；驱力被motive吸收），只保留`motive`/`belief`两个kind，成为Output的`kind`枚举的一部分，不再是独立类型；④Resource的六个kind（fact/insight/methodology/principle/motive/belief）平铺存放在`resources/`下，不设"层"这种中间目录（那是分析用的脚手架，不是存储结构）；⑤materials独立于resources之外，成为容器的第五个槽位；⑥新增`.wai`隐藏目录（纯内省内容默认落点）、`inbox`（未认领材料，原`_unclaimed`改名去掉下划线）、默认领域骨架（工作/生活/自我提升，冷启动建议）；⑦新增UMG/Profile/Focus三层机制：UMG是对全树`resources/{motive,belief}`的聚合查询（不是新存储，含未confirmed候选，允许偏差）；Profile是持久化的、确认过的事实层摘要（只取UMG里已confirmed的部分+轻量自我事实，更新走确认不是自动覆盖）；Focus不落盘，是活跃度+UMG关联度的实时查询结果；⑧§3/§4提取循环的输入列表合并统一，一次信号同时检查外王/内圣两个方向，不按触发来源预先分流；⑨新增§3.8物理存储映射，把讨论中定下的完整目录约定固化进文档；⑩可变性规则从两种模式扩展为三种，新增"确认后覆盖类"专门描述Profile的更新方式。
 - 2026-07-21：PRD↔ARCHITECTURE深度review落地——术语对照表"意图网络"行订正为"（PRD未直接命名，隐含在2.4语义关联机制里）"，此前的写法容易让人误以为PRD原文用过"意图网络"这个词，实际这个概念是架构设计讨论中提炼出来的。PRD侧同步把全篇"心智模型"改名"心智地图"、订正2.11资源型张力检测机制（应长在任务/持续关注层，不是目标/驱力层）、§2.9补齐监控对象清单；DESIGN_INPUT侧补上此前完全没有入口的Area（持续关注）浏览位置，并入左栏"任务列表"混排展示。
