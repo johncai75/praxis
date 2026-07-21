@@ -1,6 +1,6 @@
 # Praxis（知行）架构设计文档
 
-> 历史：此前的架构设计以"融合ex-cort与cognlens2并超越两者"为立项前提，产出见姊妹仓库`ex-cort/archive/APP_ARCHITECTURE_v1_fusion.md`（2026-07-20归档）。本文档不再以那个前提为出发点——见下方§0。本项目于2026-07-20从ex-cort仓库独立出来，成为`D:\AI_workspace`下与`ex-cort`、`cognlens2`并列的独立项目。
+> 历史：此前的架构设计以"融合ex-cort与cognlens2并超越两者"为立项前提，产出见姊妹仓库`ex-cort/archive/APP_ARCHITECTURE_v1_fusion.md`（2026-07-20归档）。本文档不再以那个前提为出发点——见下方§0。本项目于2026-07-20从ex-cort仓库独立出来，成为`D:\AI_workspace`下与`ex-cort`、`cognlens2`并列的独立项目。2026-07-21进行过一轮结构性重写（详见变更记录）：撤掉独立的Domain类型和MentalMap/InnerSelf类型，收敛成Area+Project两种可递归嵌套的节点，内圣内容（motive/belief）变成Resource的两种`kind`，UMG/Profile/Focus三层机制取代此前零散的"心智地图浏览"设想。
 
 ## 0. 起点：一个数字分身要做的三件事
 
@@ -16,7 +16,7 @@
 |---|---|---|
 | 事件 | 永久——历史就是历史 | **不能**。如果之后有新理解，是新增一条记录指回它，不是回头改这一条 |
 | 沉淀产出 | 直到被更好的取代 | **能**。今天最好的方法，明天可能被验证出更好的 |
-| 内圣（InnerSelf） | 随认知深化持续校准 | **能，但要谨慎**——修订它牵动的是"我以为我懂你"这件事本身 |
+| 内圣理解 | 随认知深化持续校准 | **能，但要谨慎**——修订它牵动的是"我以为我懂你"这件事本身 |
 
 这个"保鲜期/能否修订"的差异，是后面所有存储、确认、检索设计的地基——不是先定了几个类别再找理由分层，是这三件事**天生**就该被区别对待。
 
@@ -38,85 +38,170 @@
 
 三者串起来才是一条能被复盘的因果链（触发→行动→结果），单独一种都讲不出故事。
 
-### 1.2 沉淀产出域（Output）——处理事件后，值得反复用的东西
+### 1.2 沉淀产出域（Resource）——处理事件后，值得反复用的东西
 
-**判据**：不是当次用完就完了，是要留着给未来复用的**沉淀物**。
+**判据**：不是当次用完就完了，是要留着给未来复用的**沉淀物**。物理上分两层：
 
-**两种性质完全不同**，即使谈的是同一个主题，用法也不能混：
-- **陈述性**——世界是怎样的、这件事意味着什么，回答"是什么"，用来**理解**
-- **程序性**——该怎么做、该怎么判断，回答"怎么做"，用来**执行**
+- **原始层（Material）**——外部送进来的、还没被提炼的东西，本身不构成"理解"
+- **提炼层（Output）**——从原始材料或事件里提炼出来的、有价值的判断/认知，细分六种`kind`（见§2.3）：
+  - **外王四种**——`fact`/`insight`/`methodology`/`principle`，陈述性回答"是什么"、程序性回答"该怎么做"
+  - **内圣两种**——`motive`/`belief`，回答"为什么想要这个""这揭示了我是什么样的人"
 
-混在一起的代价是检索时分不清"我想知道"还是"我想用"——这不是审美偏好，是两种完全不同的调用场景。
+混在一起的代价是检索时分不清"我想知道"还是"我想用"，也分不清"这是关于世界的"还是"这是关于我自己的"——这不是审美偏好，是完全不同的调用场景。**内圣两种kind不再是独立的节点类型（此前叫MentalMap/InnerSelf），而是Output六种kind里的两种**——这是本轮重写的核心变化，理由见§2.3/§2.7。
 
-### 1.3 内圣域（InnerSelf）——分身对"你是谁、想要什么"的理解
+### 1.3 UMG——分身对"你是谁、想要什么"的持续估计
 
-沿用PRD自己已经在用的"内圣"（跟"外王"相对），不再另造"MentalMap"这个名字——它此前的问题不只是重名风险，是这个名字本身暗示了"这是一张跟IntentGraph平级的图/目录"，但它实际的角色更接近一份贴在目录旁边的索引卡，不是第二个可以逛的地方，见§2。
+**判据**：不是一种存储，是一个**聚合查询**——把整棵树上所有`kind∈{motive,belief}`的Output记录（含未confirmed的候选）汇总起来看，就是UMG。它没有自己的物理位置，详见§2.7。
 
-**判据**：对象是**使用者本人**，不是对世界的理解（那是Output），也不是对事情本身的记录（那是Event）。
+**内部两种**，边界靠"能不能被追问到底"划开：
+- **motive（动机）**——驱动某个具体行为/追求的原因，还能继续往下问"为什么"
+- **belief（信念）**——追问链走到头、不再有更深层解释的自我断言，**被发现**而非**被选择**（比如"我总是要等到忍无可忍才敢说话"——不是你决定要不要信的，是它已经在那里，只是被看见了）
 
-**内部三种**，边界靠两个测试划开：
-- **能不能被"完成"**：有终点、可达成的是**目标**；恒定、没有终点、只能持续被践行的是**驱力/牵挂**
-- **主动认领还是被动发现**：你主动认下的取向是驱力；**被发现**的、关于自己的断言（比如"我总是要等到忍无可忍才敢说话"——这不是你选择要不要信的，是它已经在那里，只是被看见了）是**信念**
+**目标不再是独立的kind**——一个具体的、显性的追求，直接由Project自己的`term`/`content`表达（Project本身就是"要做成的事"），不需要在Resource里再重复记一份；`motive`承接的是Project/Area背后"为什么要做这个"这一层，不是"要做什么"那一层。**驱力这个说法也退休**——它原来"恒定无终点、主动认领"的含义，被`motive`统一承接（是否已被用户主动认领，靠`status`字段区分，不需要单独的kind）。
 
-## 2. 组织结构：Domain统领IntentGraph，内圣（InnerSelf）是探照灯不是第二个目录
+## 2. 组织结构：Area与Project递归嵌套，UMG是聚合视图不是第三张图
 
-数据域定了"是什么"，这一节定"怎么组织"——用户日常会打交道的、需要持续维护的东西，怎么分类摆放，以及**新来的事件怎么知道该归到哪**。
+数据域定了"是什么"，这一节定"怎么组织"。
 
-### 2.1 Domain是顶层，Task/Area/Resource都挂在它下面
+### 2.1 只有两种节点：Area（无终点）与Project（有终点），都可以递归嵌套
 
-这个结构直接借用ex-cort自己跑通过的domain/subdomain/task模型，而不是照搬PARA的平铺四分类——PARA最初的版本（Project/Area各自独立平铺在顶层，只共享一个Resource池）有个实际问题：Project和Area之间没有任何结构性连接，"这个task属于哪个domain"这件事只能靠语义匹配去猜，材料/方法论想要"在同一块业务里互相共享"也没有地方落这条关系。ex-cort已经踩过更极端的坑——曾经在domain之上试过一个全局共享层，2026-07-13验证后明确废除，收敛成"domain是晋升终点，没有更高的全局层"。这次直接采用这个已经验证过的结构：
+不引入"Domain"这样的第三种顶层类型——顶层的"领域"就是**没有父节点的Area**，跟嵌套在深处的Area在结构上完全一样，只是没有父节点。这个决定来自一轮真实的踩坑：最初照搬PARA平铺出Project+Area两个各自独立的顶层类型，导致"这个task属于哪个domain"这类关系没有结构性的边可以表达，只能靠语义匹配去猜；改成"Domain统领Task/Area"的三层模型后，又发现Domain和Area其实是同一种东西在不同深度的表现——一个够大的Area自然会长出子Area和子Project，看起来就是"一个领域"，不需要为"顶层"单独发明一个类型。
 
 | 类型 | 判据 | 说明 |
 |---|---|---|
-| **Domain** | 无终点、持续维护，顶层容器 | ex-cort的domain——比如"客户项目""个人成长"，`status`只有active/dormant，没有completed |
-| **Area** | 无终点、持续维护，嵌套在Domain下面 | ex-cort的subdomain——比如某个domain下"长期客户关系维护"这类更细的持续关注；只嵌套一层，不递归（没见过subdomain底下还有sub-subdomain的实践证据，先不做，需要时再加） |
-| **Task** | 有终点、会完成，嵌套在Domain下面 | **PRD里"任务/决策驱动"（2.4）产生和维护的"任务"，在这里的实现就是Task**，两个词现在是同一个词，不需要翻译层了；可以有`parent_task_id`，大任务拆成多个小task |
-| **Resource** | 复用§1.2的Output + §2.1的Material，不是新类型 | 归属某个Domain（`domain_id`可空，见下），不再是全局漂浮的池子 |
-| **Archive** | 不是新类型，是跨类型的状态查询视图 | Task=completed / Area=dormant / Domain=dormant / Resource=archived状态的记录汇总在一起，给用户一个地方看"沉下去的东西" |
+| **Area** | 无终点、持续维护 | ex-cort的domain/subdomain——比如"工作""客户交付"；`status`只有`active`/`dormant`，没有`completed`；可以递归嵌套子Area |
+| **Project** | 有终点、会完成 | **PRD"任务/决策驱动"（2.4）产生和维护的"任务"，在这里的实现就是Project**，两个词现在指同一件事；可以有`parent_project_id`，大Project拆成多个子Project |
 
-**IntentGraph（意图网络）= Domain + Area + Task + 它们之间的从属边**——纯粹是**外王/路由用**的功能性子图：新来的Event该归到哪个Domain/Area/Task（决定Event/Session的`about_id`该填什么），靠语义比对这张图里节点的`term`/`content`来定（PRD 2.4已定的语义关联机制），同domain优先（见2.2）。这张图随Domain/Area/Task的创建自然生长，创建这些节点不需要走§4式的严格确认——它们是路由层的东西，不是身份主张，遵循§2默认自主完成的规则。
+**包含关系不对称，理由是生命周期兼容性**：
 
-**Resource归属Domain，但默认可以是"未认领"状态**——`domain_id`可空：材料/灵感刚捕获时（尤其冷启动阶段）常常还不知道该归哪个domain，先落进未认领的暂存池，等它真正被某个Task使用时（2.1 A阶段"已使用"分支），从触发这次使用的Event.refs.about_id回溯到Task→Domain，回填认领。已提炼的Output同理，`derived_from`指向的完成事件的`about_id`给出它诞生时所在的Task/Domain。
-
-**跨Domain复用（"晋升"）本轮不展开设计**——沿用ex-cort的教训，默认Resource只在诞生的Domain内可见/优先检索，跨Domain复用需要证据积累后的独立晋升机制，具体规则留到真正需要时再设计。四种Resource子类型的复用倾向天生不同，值得记录以指导未来设计：
-
-| 子类型 | 跟原始情境的绑定程度 | 跨Task/跨Domain复用倾向 |
+| 容器 | 能装 | 不能装 |
 |---|---|---|
-| Material（原始） | 最紧 | 低——一般不被提炼后挪去别处，顶多被再次检索引用 |
-| Fact | 紧——压缩自一批Event | 低——常绑着具体情境，换个domain很难直接套用 |
-| Insight | 中——已有一层归纳 | 中——部分insight有domain通用性，但不保证 |
-| **Methodology** | 松——设计出来就是要被反复套用的 | **高**——晋升机制主要服务这一类 |
-| **Principle**（新增，见3.6） | 最松——比方法论更抽象的判断标准 | **天生倾向全局**——比方法论更高一层，大概率是唯一一种"诞生时就该被认为可能跨Domain"的Resource子类型 |
+| Area（无终点） | 子Area、Project、Resource、Session | — |
+| Project（有终点） | 子Project、Resource、Session | **子Area** |
 
-### 2.2 内圣（InnerSelf）不是第二个目录，是探照灯
+一个会终结的容器装不下一个定义上不会终结的东西——Project完成后进入归档态，如果里面嵌套了一个"无终点"的Area，这个Area该何去何从就成了逻辑上讲不通的问题。真正需要长期盯着的事，该挂在Project的父级Area下面作为平级的持续关注，不该被塞进bounded的Project内部。
 
-**InnerSelf = 目标 + 驱力 + 信念 + 它们之间的`serves`边**——不是跟IntentGraph平级的第二张可以逛的图，是贴在IntentGraph旁边、会发光的索引：它不参与2.4"这条新消息该归到哪个Task"的路由判断（内圣数据不该被路由这种日常机械判断牵动），但**参与Focus的高亮排序**——这是它真正起作用的地方，见2.3。
+### 2.2 物理存储：保留字槽位 + 惰性创建
+
+每个Area/Project节点，最多带五个保留槽位，**惰性创建**（有内容才建对应文件夹，没有就不存在），Project没有`areas/`这一项：
+
+| 槽位 | 装什么 |
+|---|---|
+| `areas/` | 子Area（仅Area可用） |
+| `projects/` | 子Project |
+| `resources/` | 这个容器自己产出/使用的Resource（六个kind平铺，见2.3） |
+| `sessions/` | 直接以这个容器本身为对象的会话（不是子节点的会话冒泡上来的） |
+| `materials/` | 原始材料，独立于`resources/`之外（原始层跟提炼层物理分开） |
+
+加上容器自己的元数据文件`_area.md`/`_project.md`。这七个名字（`areas`/`projects`/`resources`/`sessions`/`materials`/`_area.md`/`_project.md`）是保留字，子节点命名不能跟它们重复。
+
+**唯一的硬性数量约束：Project至少有一个Session**——因为2.4"任务/决策驱动"的输入本来就是"用户描述的一件事"，Project的诞生天然对应至少一次交互。除此之外所有槽位对Area和Project都完全可选，没有下限——一个Area完全可以永远不长出`projects/`，只靠对话和沉淀维持（比如一个纯粹的持续关注）；一个Project也完全可以没有`resources/`（沿用祖先链里已有的沉淀，自己不产生新的）。
+
+**Session的归属规则**：物理位置只看`about_id`指向哪个具体节点，放进那个节点自己的`sessions/`——不因为是"某个子节点的会话"就往上冒泡。`about_id`为空的会话（比如没有明确对象的情绪表达）默认落进`.wai/`（见2.4），不需要额外的顶层兜底目录。
+
+**Resource的归属与检索规则**：物理位置留在产生它的那个容器（`derived_from`追溯到的事件的`about_id`），**跨容器复用靠沿祖先链查询，不靠物理位置**——一个子Project检索可复用内容时，查询范围是自己的`resources/`→父级Area的`resources/`→一路到根，不是只看直属父级。共享是查询时发生的，不是文件摆放位置决定的。
+
+### 2.3 Resource的六个kind，平铺存放，不设Layer子目录
+
+`resources/`下面直接是六个平级文件夹，用kind命名，不套用任何"第几层"这种分析用的中间概念（那是讨论时用来分析抽象梯度的脚手架，不该出现在用户看到的任何地方）：
 
 ```
-IntentGraph:  Domain ──serves──→ 驱力(InnerSelf)
-              Area   ──serves──→ 驱力(InnerSelf)（可选，比Domain更细粒度的持续关注也能挂）
-              Task   ──serves──→ 目标(InnerSelf)
-
-InnerSelf内部: 目标 ──serves──→ 目标/驱力（§4递归追问链，同一个serves字段）
+resources/
+├── fact/
+├── insight/
+├── methodology/
+├── principle/
+├── motive/
+└── belief/
 ```
 
-目标虽然有终点、会挂在Task下，但它的诞生和确认走的是§4"发现→确认，涉及身份定义权"的严格流程，跟驱力信念是一家人，留在InnerSelf里，不因为有终点就被拉去跟Task合并成一张图。信念不参与这条桥接——它是被发现的、关于自己的断言，不是"你能把事情归到它下面"的路由/聚焦目标，只存在于InnerSelf内部。
+`materials/`是独立于`resources/`之外的另一个槽位（原始层，见2.2），不混进这六个里。
 
-**浏览入口独立存在，不因为"是探照灯"就变得不可见**——用户依然可以通过2.10自省驱动、设计输入包"用户图谱呈现"直接查看InnerSelf的全貌，探照灯的比喻只是澄清它在信息架构里的**位置**（不是左栏跟Domain并列的一个主目录项），不影响它作为独立内容可以被浏览这件事。
+**四种外王kind的跨容器复用倾向天生不同**，值得记录以指导未来的跨领域复用（"晋升"）机制设计，本轮不展开具体规则：
 
-### 2.3 Focus怎么算：活跃度 + 探照灯关联度
+| kind | 跟原始情境的绑定程度 | 跨Project/跨Area复用倾向 |
+|---|---|---|
+| Material（原始） | 最紧 | 低——一般不被提炼后挪去别处 |
+| fact | 紧——压缩自一批Event | 低——常绑着具体情境 |
+| insight | 中——已有一层归纳 | 中——部分有通用性，不保证 |
+| methodology | 松——设计出来就是要被反复套用的 | 高 |
+| principle | 最松——比方法论更抽象 | **天生倾向全局**——大概率是唯一一种"诞生时就该被认为可能跨Area"的子类型 |
+| motive / belief | 见2.7 UMG，横跨全树聚合，不适用"归属单一容器"的复用逻辑 | — |
 
-左栏Focus区域（2-3项高亮）此前只定义成"自动按活跃度计算"，现在有了`serves`边，需要把探照灯的作用写清楚——排序信号有两个，不是一个：
-1. **活跃度**——这个Domain/Area/Task最近有没有Event在动
-2. **InnerSelf关联度**——通过`serves`边，这个Domain/Area/Task是不是正服务于一个当前被强调的目标/驱力
+**跨容器复用（"晋升"）本轮不展开设计**——沿用ex-cort的教训（domain之上曾试过一个全局共享层，2026-07-13验证后明确废除），默认Resource只在诞生的容器及其祖先链内优先检索，跨支路复用需要证据积累后的独立晋升机制，留到真正需要时再设计。
 
-一个Task哪怕本周活跃度不是最高，只要它服务的目标正被用户反复关注（比如刚在2.10里深挖过），也该被探照灯拉进Focus；反过来，活跃度很高但跟任何目标/驱力都没关联的东西，排序上不该天然占优。两个信号具体怎么加权本轮不细定（属于后续调参范畴，可能是Tune复盘校准的对象之一），这里只定规则形状：**不是纯活跃度单一信号**。
+### 2.4 `.wai`——隐藏目录，纯内省内容的默认落点
 
-## 3. 六个节点类型的具体字段
+不属于任何具体Area/Project的内省内容（无`about_id`的情绪表达、还没归属的motive/belief候选），默认落进一个隐藏的顶层目录（dotfile约定，标记"系统内部、非常规可浏览内容"）：
+
+```
+.wai/
+├── sessions/              # 无about_id的对话，默认落这（比如没有明确对象的情绪表达）
+└── resources/
+    ├── motive/
+    └── belief/
+```
+
+`.wai`不装`fact`/`insight`/`methodology`/`principle`（这些天生是关于某个具体领域的，该留在那个领域自己的`resources/`里），也不装`projects/`（真要做自我提升的具体工作，走§2.6默认领域骨架里的可见Area，不该藏在隐藏目录里）。这样设计不影响"情绪驱动不需要先有任务才能用"这条产品原则——`.wai`是系统自带的默认落点，用户不需要主动创建或选择它，体验上依然是"打开就能直接说"，只是数据层面有一个确定的归属，不需要额外的特殊兜底逻辑。
+
+### 2.5 `inbox`——未认领材料的落点
+
+```
+inbox/
+└── materials/
+```
+
+冷启动阶段或任何时候，一份材料还不知道该归到哪个Area/Project时，先落进这里（对应ex-cort已经验证过的inbox概念）；真正被某个Project使用时（2.1 A阶段"已使用"分支），从触发这次使用的事件回溯，认领归属，移入对应容器的`materials/`。不用下划线前缀标记——inbox是用户会主动去翻的地方（对应设计输入包"原始捕获呈现"），跟`.wai`那种要藏起来的内容性质不同。
+
+### 2.6 默认领域骨架
+
+冷启动时，系统提供一份可以直接用、也可以随手改掉的起点（不是深度访谈）：
+
+```
+areas/
+├── 工作/
+├── 生活/
+└── 自我提升/
+```
+
+用户可以直接采纳、改名、删除、重组、新增——一旦创建，所有Area走同一套规则，没有"默认的"和"用户建的"这种特殊身份区分。具体机制描述见PRD §2冷启动部分。
+
+### 2.7 UMG：对`resources/{motive,belief}`的聚合查询，不是新的存储层
+
+**UMG = 对整棵树执行`**/resources/{motive,belief}/**`（含`.wai`）聚合查询的结果**，不是一个单独维护的文件或图。含未confirmed的候选，允许不精确——它是持续在动的**估计层**，不追求每一条都准确，只追求整体上足够贴近。
+
+**统一的抽取入口，不按触发来源人为拆开**：§3/§4的提取循环共享同一份输入列表（=§2里所有会催生提取信号的A阶段产出：材料已用、任务完成、对话问题已解决、缺口反复出现、多次同类接管），P阶段同时问两个问题——"这次信号有没有值得往外王方向（fact/insight/methodology/principle）提炼的东西"和"有没有值得往内圣方向（motive/belief）提炼的东西"，两个都要问，一次信号可能同时产出两个方向的候选，也可能都没有，不按信号来源预先分配好只走一条路。
+
+**`derived_from`必须能一路追溯到原始层**——不管一条motive/belief记录抽象到什么程度，`derived_from`这条链必须能查回具体的Event/Session/Material，不允许任何抽象内容脱离证据存在。这是UMG"索引到底层"的具体机制，不需要额外字段，是对已有`derived_from`字段的一条硬性约束。
+
+**默认对用户不可见**——UMG是原始估计层，包含未confirmed、甚至互相冲突的候选，不直接展示。用户看到的是下面两层加工过的东西：Focus（实时快照）和Profile（确认过的摘要）。**UMG内部出现矛盾（比如两条推断互相打架，或新信号跟已confirmed内容冲突）走已有机制**——走§2.11矛盾协调或§2.6请求授权确认，不新造第三条流程。
+
+### 2.8 Profile：确认过的事实层，跟UMG的估计层性质不同
+
+UMG允许偏差；**Profile必须是被确认过的**——两者的更新规则不一样，不能混。
+
+**两个来源**：
+1. **自我事实**——身份/年龄/职业这类，直接从对话里识别，低歧义，轻量捕捉，不需要走完整的Output确认仪式
+2. **UMG里已confirmed的部分**——只取已经被验证过的motive/belief内容，不取draft/推测阶段的候选
+
+**更新必须走确认，不是自动覆盖**——Profile合成产出的是候选新版本，走§2.6请求授权确认（呈现时最好能看出哪部分变了），用户确认或修改措辞之后，新版本才正式替换旧的。这跟"内圣产出几乎总要确认，因为涉及身份定义权"是同一条原则的延伸——Profile恰恰是身份定义最集中的地方，更不该跳过确认。
+
+**触发方式两条**：信号积累驱动的后台合成（跟§5 Tune同样"信号积累不是固定周期"的节奏原则），加上用户可以主动要求"刷新"（类似2.10自省驱动，用户主动发起）。
+
+**物理存储**：根目录下的`profile.md`，直接覆盖式更新（新版本确认生效后替换旧版本），不是`evolved_from`版本链——历史靠Event轨迹追溯，因为Profile本身不是一条独立的主张记录，是一份持续被重写的摘要，见§4的可变性规则补充说明。
+
+### 2.9 Focus：不落盘，实时查询
+
+Focus（左栏2-3项高亮、2.5状态报告驱动的快照）**不是持久化的文件**，是请求时对"UMG聚合结果 + Area/Project活动信号"现算出来的结果。排序信号有两个：
+
+1. **活跃度**——这个Area/Project最近有没有Event在动
+2. **UMG关联度**——通过`serves`边，这个Area/Project是不是正服务于一个当前被强调的motive
+
+一个Project哪怕本周活跃度不是最高，只要它服务的motive正被反复关注，也该被拉进Focus；反过来，活跃度很高但跟任何motive都没关联的东西，排序上不该天然占优。两个信号具体怎么加权本轮不细定，这里只定规则形状：不是纯活跃度单一信号。不落盘意味着不需要操心"什么时候该刷新"这类问题——每次要用就现算。
+
+## 3. 节点类型的具体字段
 
 ### 3.1 Event——PDCA单步记录
-
-**PDCA的P/D/C/A四步各自落一条独立记录，不是一次触发合成一条记录事后补字段**——"随时落盘"和"不悄悄篡改历史"两条原则放在一起，只有这个设计能同时满足：C阶段经常延迟发生（比如材料驱动的C要等材料真被用到才检查），如果去改P/D已经落盘的记录，就破坏了append-only。
 
 ```
 Event {
@@ -124,147 +209,159 @@ Event {
   cycle_id         这次PDCA循环的标识，P/D/C/A四条记录共享同一个cycle_id
   phase            "P" | "D" | "C" | "A"
   ts               时间戳（同一cycle里C可能比P/D晚很多）
-  trigger_type     十个触发之一，或子流程类型（§3提取/§4提取/§5 Tune-Compile-Debug/2.11矛盾协调）
-  source           "external_auto" | "user_input" | "system_internal"（对应PRD§1.1三种来源）
+  trigger_type     十个触发之一，或子流程类型（§3提取/§4提取/§5 Tune-Compile-Debug/2.11矛盾协调/Profile合成）
+  source           "external_auto" | "user_input" | "system_internal"
   actor            "user" | "companion"
   content          必填，人类可读的一句话描述，回答"发生了什么"
-  detail?          可选，结构化补充数据，供程序处理用（原候选内容、检索结果列表等）
+  detail?          可选，结构化补充数据（原候选内容、检索结果列表、applied_output_id等）
   refs: {
     session_id?
-    about_id?        这次处理围绕哪个持久节点（Domain/Area/Task/Resource/InnerSelf记录），可空——Domain/Area/Task的匹配靠IntentGraph（§2）
+    about_id?        这次处理围绕哪个持久节点（Area/Project/Resource记录），可空——Area/Project的匹配靠§2的容器结构+祖先链检索
     parent_cycle_id? 如果这次循环是被另一个循环的A阶段触发的，指向那个循环
   }
 }
 ```
 
-`content`是必须的、给人看的摘要；`detail`是可选的、给程序用的结构化数据——没有`content`，"系统日志呈现"这个功能就只能给用户看一堆JSON，不成立。`parent_cycle_id`是"A的产出=新循环P输入"这条贯穿PRD的机制在数据层的具体实现，不是隐喻。
+`content`是必须的、给人看的摘要；`detail`是可选的、给程序用的结构化数据。`parent_cycle_id`是"A的产出=新循环P输入"这条贯穿PRD的机制在数据层的具体实现。
 
 ### 3.2 Log——系统层，跟Event不是一回事
-
-Event是**语义层**——分身做了什么决策、产生了什么，能喂给Tune分析模式。Log是**系统层**——每次LLM调用的参数、耗时、成本、报错、重试，是工程运维记录。两者经常伴生，但混在一起会把运维噪音塞进"分身的决策历史"里。
 
 ```
 Log {
   log_id
   ts
   level              "info" | "warn" | "error"
-  related_event_id?  如果这条log对应某个Event背后的执行过程
+  related_event_id?
   detail             运维层信息：LLM调用参数/耗时/成本/报错栈/重试次数等
 }
 ```
 
 ### 3.3 Session——一次可以反复打开的对话线程
 
-不区分"任务型对话"和"独立对话"，但也不再假设"结束=不可逆终态"——参考Claude Code/claude.ai的会话模型：Session是一条可以随时被重新打开、继续聊下去的线程，没有"关闭"这个动作。"最近活不活跃"是纯粹的时间派生属性（看最近一条挂在这个Session下的Event时间戳），不需要节点自己维护一个状态字段。"能反复打开、持续存在"这个特性由两层共同支撑：**同一个Session本身现在就能被重开**（不需要另起一个）；**长期的持续关注**依然交给Domain/Area/Task承担（一个Domain/Area/Task底下可以挂好几个独立的Session，用户也可以选择另起一个而不是重开旧的，两种模式都支持）。
+参考Claude Code/claude.ai的会话模型：Session是一条可以随时被重新打开、继续聊下去的线程，没有"关闭"这个动作。"最近活不活跃"是纯粹的时间派生属性，不需要节点自己维护状态字段。
 
 ```
 Session {
   session_id
   started_at
   initiator    "user" | "companion"
-  about_id?    可指向任意持久节点（Domain/Area/Task/Output/Material/InnerSelf记录），可空——没有具体主题的对话（比如纯情绪倾诉）留空
+  about_id?    可指向任意持久节点（Area/Project/Resource记录），可空——留空时默认落进.wai
   summary?     滚动摘要，随对话进展可以重新生成/追加，不是一次性锁定
 }
 ```
 
-**连带简化**：PRD§2.2情绪驱动A阶段"效果不好→跟用户商量是否续聊"，如果用户选择直接重开这个Session，上下文天然都在，不需要`parent_cycle_id`这类跨会话承接机制；只有用户明确选择"另起一个"讨论相关话题时，才用得上这套承接机制——两条路径并存，不是二选一。
+**连带简化**：PRD§2.2情绪驱动A阶段"效果不好→跟用户商量是否续聊"，如果用户选择直接重开这个Session，上下文天然都在，不需要`parent_cycle_id`这类跨会话承接机制；只有用户明确选择"另起一个"时才用得上——两条路径并存。
 
-### 3.4 Task——有终点的持续关注，挂在Domain下面
+### 3.4 Project——有终点，可以递归嵌套
 
 ```
-Task {
-  task_id
-  domain_id        必填，属于哪个Domain
-  parent_task_id?  可选，如果这是某个更大Task拆出来的子task
+Project {
+  project_id
+  parent_area_id?      可选，直接挂在哪个Area下面（跟parent_project_id二选一，不会同时有值）
+  parent_project_id?   可选，如果这是某个更大Project拆出来的子Project
   created_at
   status     "active" | "blocked" | "completed"
-  term       短名字，IntentGraph匹配/展示用（比如"ABC续约提案"）
-  content    详细描述
-  serves?    可选，指向它服务的目标（InnerSelf记录）
+  term       短名字，匹配/展示用（比如"ABC续约提案"）
+  content    详细描述——Project自身就是显性目标的表达，不需要额外的"目标"记录
+  serves?    可选，指向它背后的motive（Resource记录）
 }
 ```
 
-对应PRD 2.4"新旧任务判断"：新Task由P阶段判定"全新任务"时创建，同时判断该挂在哪个已有Domain下（没有合适的Domain才新建一个，见2.1）；后续每次"旧任务延续"的循环都在读取/更新它，不是各自创建新的Task。**父Task的完成状态不从子task完成度自动计算**——沿用§4.1"目标进度不自动计算，是要被回访的判断"同一个原则，子task都完成了，父Task该不该结项由§2.9例行维护提醒去提示，不做强制的进度条逻辑。
+对应PRD 2.4"新旧任务判断"：新Project由P阶段判定"全新任务"时创建，同时判断该挂在哪个已有Area下（没有合适的才新建，见§2.6）。**父Project的完成状态不从子Project完成度自动计算**——子Project都完成了，父Project该不该结项由§2.9例行维护提醒去提示，不做强制的进度条逻辑。
 
-### 3.5 Area——无终点的持续关注，嵌套在Domain下面
+### 3.5 Area——无终点，可以递归嵌套
 
 ```
 Area {
   area_id
-  domain_id  必填，属于哪个Domain
+  parent_area_id?   可选，如果嵌套在另一个Area下面（顶层Area这个字段为空）
   created_at
-  status     "active" | "dormant"    没有completed——area不会"做完"，但可以搁置（呼应例行维护提醒机制）
-  term       短名字，IntentGraph匹配/展示用
+  status     "active" | "dormant"    没有completed——area不会"做完"，但可以搁置
+  term       短名字，匹配/展示用
   content    详细描述
-  serves?    可选，指向它服务的驱力（InnerSelf记录）
+  serves?    可选，指向它背后的motive（Resource记录）
 }
 ```
 
-### 3.6 Domain——顶层的、无终点的持续关注
+### 3.6 Resource——Material + Output，六个kind
 
 ```
-Domain {
-  domain_id
-  created_at
-  status     "active" | "dormant"    没有completed，理由跟Area一样
-  term       短名字，IntentGraph匹配/展示用（比如"客户项目""个人成长"）
-  content    详细描述
-  serves?    可选，指向它服务的驱力（InnerSelf记录）
-}
-```
-
-### 3.7 Resource——Output + Material，两个已有类型的统称，归属某个Domain
-
-物理上保持§1.2/§2.1已定的两个类型不变，这里只是确认用户视角下它们同属Resource；新增`domain_id`可空字段（未认领状态，见2.1），新增`kind: "principle"`承接PRD 3.1此前留的坑（比方法论更抽象的判断标准，具体提取规则本轮不展开，留待方法论积累出跨方法共性时再设计）：
-
-```
-Output {
-  output_id
-  domain_id?       可空——未认领状态；诞生/被使用后从触发事件的about_id回填
-  kind             "fact" | "insight" | "methodology" | "principle"
-  status           "draft" | "confirmed" | "rejected" | "archived"
-  confidence?      可信度，随使用被检验（PRD §3.2 C/A阶段"巩固可信度"机制的落点）
-  content
-  derived_from     [event_id / material_id]，来源
-  evolved_from?    如果是对旧记录的精化，指向旧记录
-}
-
 Material {
   material_id
-  domain_id?       可空，同上
   status           "active" | "archived"
   neutral_description   中性描述（PRD 2.1）
   derived_from     event_id（材料到达事件）
 }
-```
 
-"候选"不是独立类型，就是`status: "draft"`时的别名。**是否用过哪个Output不需要在Task上另开字段维护**——2.4 D阶段"若用了已有方法，记一次使用"、2.10"应用到当前任务"，都在Event.detail里写一个约定字段`applied_output_id`，查询"这个Task用过哪些方法"就是`WHERE about_id=task_id AND detail.applied_output_id存在`，反过来按`applied_output_id`分组就是Output的使用计数——一条Event记录同时喂给两个需求，不需要在Task/Output节点上各加一个互相同步的数组字段。
-
-### 3.8 InnerSelf节点（原MentalMap）——目标/驱力/信念，共用一张表
-
-```
-InnerSelf {
-  node_id
-  kind           "goal" | "drive" | "belief"
-  status         "draft" | "confirmed" | "rejected" | "archived"
-  term           短名字，匹配/展示用
-  content        详细描述
-  serves?        node_id，指向更深一层的目标/驱力——§4递归追问链的正式落地（"为什么想要这个"一路问到底，中间每一次回答都是一条边）；跟Domain/Area/Task指向InnerSelf用的是同一个字段名，语义一致：都是"服务于更深层的动机"
-  derived_from   [event_id]，来源事件
-  evolved_from?  如果是对旧记录的精化，指向旧记录
+Output {
+  output_id
+  kind             "fact" | "insight" | "methodology" | "principle" | "motive" | "belief"
+  status           "draft" | "confirmed" | "rejected" | "archived"
+  origin?          "stated" | "inferred"——用户明说的，还是系统从反复出现的模式里推断出来的；belief几乎总是inferred，fact/motive两种都可能
+  confidence?      可信度，随使用被检验（PRD §3.2 C/A阶段"巩固可信度"机制的落点）
+  term?            短名字，匹配/展示用——motive/belief需要，fact/insight/methodology/principle一般不用但字段通用
+  content
+  derived_from     [event_id / material_id]，来源，必须能一路追溯到原始层（§2.7）
+  evolved_from?    如果是对旧记录的精化，指向旧记录
+  serves?          仅kind=motive有意义，指向更深一层的belief（追问链，"为什么想要这个"一路问到底）
 }
 ```
 
-`kind="goal"`的记录被某个Task的`serves`字段指向（IntentGraph→InnerSelf的桥）；`kind="drive"`的记录被某个Domain或Area的`serves`字段指向。信念不参与这条桥接——它是被发现的、关于自己的断言，不是"你能把事情归到它下面/它照亮它"的对象，只存在于InnerSelf内部，可能通过`serves`跟更深的目标/驱力发生关联。
+**物理位置就是产生它的那个容器**（Area/Project自己的`resources/{kind}/`），跨容器复用靠§2.2的祖先链查询规则，不新增归属字段。"候选"不是独立类型，是`status: "draft"`时的别名。
 
-## 4. 可变性规则：两种节点，不是三种
+**是否用过哪个Output不需要在Project上另开字段维护**——2.4 D阶段"若用了已有方法，记一次使用"、2.10"应用到当前任务"，都在Event.detail里写一个约定字段`applied_output_id`，查询"这个Project用过哪些方法"就是`WHERE about_id=project_id AND detail.applied_output_id存在`，反过来按`applied_output_id`分组就是Output的使用计数——一条Event记录同时喂给两个需求。
 
-§0定的"事件不能改/沉淀产出能改/内圣能改但要谨慎"，落到具体节点类型上，实际是**两个阵营**：
+### 3.7 self_facts 与 Profile
 
-- **主张类**（Output、InnerSelf）——记录一条关于世界或关于用户的断言，**不能原地改**，修订只能新增一条+`evolved_from`指回旧的，历史留痕。这是§0"能改"的准确含义——不是编辑旧记录，是用新记录取代。
-- **操作状态类**（Domain、Area、Task、Session）——记录进行中工作/关注的当前状态，**可以直接改**（status字段更新），因为它们代表的不是一条断言，真正的历史留在touch过它们的那些Event里（Event永远不可变），节点本身只需要保持"当前是什么样"。Session现在连status字段都不需要——"活不活跃"直接从关联Event的时间戳派生，不在节点上冗余存一份。
+```
+self_facts.md    轻量的身份类事实（年龄/职业等），直接捕捉更新，不走完整确认流程，作为Profile合成的输入之一
 
-Event本身是第三种、独立于这两个阵营的——它天生不可变，不需要被归进"主张类"或"操作状态类"的讨论。Log同理，不可变，纯追加。
+Profile（profile.md，根目录）
+  持久化的叙述性摘要，综合self_facts + UMG里已confirmed的motive/belief
+  更新走确认流程（候选版本→§2.6确认→替换旧版本），不是自动覆盖
+  历史靠Event轨迹追溯，不用evolved_from版本链
+```
+
+### 3.8 物理存储映射（新增，把讨论中定下的目录约定固化下来）
+
+```
+data/
+├── events.jsonl              # 全局Event日志，append-only
+├── logs.jsonl                # 系统层Log
+├── profile.md                # 持久化的Profile摘要
+├── self_facts.md             # 轻量身份事实
+│
+├── .wai/                     # 隐藏目录，见§2.4
+│   ├── sessions/
+│   └── resources/{motive,belief}/
+│
+├── areas/                    # 可见、可递归嵌套的组织结构，见§2.1-2.3
+│   └── <area_name>/
+│       ├── _area.md
+│       ├── sessions/
+│       ├── materials/
+│       ├── resources/{fact,insight,methodology,principle,motive,belief}/
+│       ├── areas/<sub_area_name>/...
+│       └── projects/<project_name>/
+│           ├── _project.md
+│           ├── sessions/         （至少一个）
+│           ├── materials/
+│           ├── resources/{fact,insight,methodology,principle,motive,belief}/
+│           └── projects/<sub_project_name>/...
+│
+└── inbox/                    # 未认领材料，见§2.5
+    └── materials/
+```
+
+## 4. 可变性规则：三种模式，不是两种
+
+§0定的"事件不能改/沉淀产出能改/内圣能改但要谨慎"，落到具体节点类型上，实际是**三种模式**：
+
+- **主张类**（Output的六个kind）——记录一条关于世界或关于用户的断言，**不能原地改**，修订只能新增一条+`evolved_from`指回旧的，历史留痕。
+- **操作状态类**（Area、Project、Session）——记录进行中工作/关注的当前状态，**可以直接改**（status字段更新），因为它们代表的不是一条断言，真正的历史留在touch过它们的那些Event里，节点本身只需要保持"当前是什么样"。Session不需要status字段，"活不活跃"直接从关联Event的时间戳派生。
+- **确认后覆盖类**（Profile，仅此一例）——**跟操作状态类的区别是：更新前必须走一次确认**（不能像Area/Project的status那样被直接、无声地改掉），**跟主张类的区别是：确认后直接替换，不保留版本链**（不像Output那样新增一条+`evolved_from`）。这是因为Profile不是一条独立的断言记录，是一份不断被重写的摘要，但它承载的内容（"你是谁"）足够敏感，改动前必须让用户看一眼。
+
+Event/Log本身独立于这三种模式之外——天生不可变，纯追加。
 
 ## 5. Cycle——PDCA在Session内部怎么跑，纯后台概念，用户不需要知道
 
@@ -276,21 +373,24 @@ Cycle不是一个需要用户理解的概念，纯粹是Event.cycle_id/parent_cy
 
 | PRD用词 | 架构实现 |
 |---|---|
-| 任务（2.4"任务/决策驱动"） | Task（现在字面相同，不再需要翻译层） |
-| 候选 | Output/InnerSelf记录的`status="draft"`状态 |
-| 目标/驱力/信念（§4） | InnerSelf记录，`kind`字段区分 |
-| Fact/Insight/方法论（§3）/原则 | Output记录，`kind`字段区分，`principle`对应3.1留的坑 |
+| 任务（2.4"任务/决策驱动"） | Project（现在字面相同，不再需要翻译层） |
+| 候选 | Output记录的`status="draft"`状态 |
+| 内圣产出（§4，动机/信念） | Output记录，`kind∈{motive,belief}` |
+| Fact/Insight/方法论/原则（§3） | Output记录，`kind∈{fact,insight,methodology,principle}` |
 | 灵感（2.3）、材料（2.1） | Material记录（灵感是更轻量的一种，物理上不单独建类型） |
 | "A的产出=新循环P输入" | Event.refs.parent_cycle_id |
-| "会话由用户自己管理" | Session列表，靠`about_id`/`initiator`筛选分组，可重开，不需要额外机制 |
-| （PRD未直接命名，隐含在2.4"新旧任务判断"的语义关联机制里） | IntentGraph = Domain + Area + Task + 从属边 + serves边，外王/路由用 |
-| （PRD未明确点名过，此前讨论中曾叫MentalMap） | InnerSelf = 目标+驱力+信念+serves边，内圣/探照灯用，不是跟IntentGraph平级的第二个目录，只参与Focus排序不参与2.4路由 |
-| §4"对候选连续追问为什么想要这个" | InnerSelf节点间的`serves`边（递归追问链） |
-| ex-cort"domain共享材料/方法论" | Resource的`domain_id`归属 + 同domain优先检索（2.1） |
+| "会话由用户自己管理" | Session列表，靠`about_id`/`initiator`筛选分组，可重开 |
+| （PRD未直接命名，隐含在2.4"新旧任务判断"的语义关联机制里） | Area/Project的容器结构+祖先链检索，外王/路由用 |
+| UMG | 对整棵树`resources/{motive,belief}`的聚合查询，不是新存储，见§2.7 |
+| Profile | 确认过的事实层摘要，见§2.8 |
+| Focus | 不落盘的实时排序结果，见§2.9 |
+| §4"对候选连续追问为什么想要这个" | Output(kind=motive)的`serves`边（追问链，最终收敛到belief） |
+| ex-cort"domain共享材料/方法论" | Resource物理留在产生它的容器，跨容器复用靠祖先链查询 |
+| ex-cort的inbox | `inbox/materials/`，未认领材料 |
 
 ## 变更记录
 
-- 2026-07-21：**结构性重写——引入Domain顶层，Project改名Task，MentalMap改名InnerSelf**。①借用ex-cort已验证的domain/subdomain/task模型（domain是晋升终点，ex-cort已在2026-07-13废除过更高的全局共享层，直接吸取这条教训）：新增Domain节点类型（顶层、无终点），Area/Task都嵌套挂在Domain下（`domain_id`必填），Task新增`parent_task_id?`支持大任务拆小任务，Resource新增`domain_id?`（可空，未认领状态，用完/被使用后从触发事件回填归属）；②Project全篇改名Task，跟PRD自己的"任务"用词统一，术语对照表删掉这条翻译；③MentalMap改名InnerSelf（内圣），重新定位为"探照灯"而不是跟IntentGraph平级的第二个目录——不参与2.4路由匹配，但参与Focus排序（新增§2.3，排序信号=活跃度+InnerSelf关联度，取代此前"纯活跃度"的单一定义）；④Session取消`ended_at`，改为可反复重开的持续线程（参考Claude Code/claude.ai会话模型），"活跃与否"从关联Event时间戳派生，不再节点自维护；`about_id`可选目标新增Domain；⑤新增Output的`applied_output_id`约定字段（记在Event.detail里），同时支撑"Task详情显示已用方法"和"Output使用计数巩固可信度"两个需求，不新增持久化的双向数组字段；⑥Output新增`kind="principle"`，承接PRD 3.1此前留的坑，并记录四种Resource子类型跨Domain复用倾向的差异（方法论/原则高，事实/原始材料低），指导未来"跨Domain晋升"机制的设计优先级。
+- 2026-07-21：**第二轮结构性重写——撤掉Domain和MentalMap/InnerSelf两个独立类型，收敛成Area/Project递归嵌套+UMG聚合查询**。①Domain退休：不再是独立类型，顶层"领域"就是没有父节点的Area；Area/Project都改为可递归嵌套（`parent_area_id`/`parent_project_id`），包含关系不对称——Project不能包含子Area（有终点装不下无终点）；②Task改名回Project（讨论后期确认这个名字更贴合"可能递归包含自身"这个特性，不像Task那样带"原子不可再分"的语感）；③MentalMap/InnerSelf彻底撤销为独立节点类型，`goal`/`drive`两个kind被移除（Project自身的term/content就是显性目标，不需要单独记录；驱力被motive吸收），只保留`motive`/`belief`两个kind，成为Output的`kind`枚举的一部分，不再是独立类型；④Resource的六个kind（fact/insight/methodology/principle/motive/belief）平铺存放在`resources/`下，不设"层"这种中间目录（那是分析用的脚手架，不是存储结构）；⑤materials独立于resources之外，成为容器的第五个槽位；⑥新增`.wai`隐藏目录（纯内省内容默认落点）、`inbox`（未认领材料，原`_unclaimed`改名去掉下划线）、默认领域骨架（工作/生活/自我提升，冷启动建议）；⑦新增UMG/Profile/Focus三层机制：UMG是对全树`resources/{motive,belief}`的聚合查询（不是新存储，含未confirmed候选，允许偏差）；Profile是持久化的、确认过的事实层摘要（只取UMG里已confirmed的部分+轻量自我事实，更新走确认不是自动覆盖）；Focus不落盘，是活跃度+UMG关联度的实时查询结果；⑧§3/§4提取循环的输入列表合并统一，一次信号同时检查外王/内圣两个方向，不按触发来源预先分流；⑨新增§3.8物理存储映射，把讨论中定下的完整目录约定固化进文档；⑩可变性规则从两种模式扩展为三种，新增"确认后覆盖类"专门描述Profile的更新方式。
 - 2026-07-21：PRD↔ARCHITECTURE深度review落地——术语对照表"意图网络"行订正为"（PRD未直接命名，隐含在2.4语义关联机制里）"，此前的写法容易让人误以为PRD原文用过"意图网络"这个词，实际这个概念是架构设计讨论中提炼出来的。PRD侧同步把全篇"心智模型"改名"心智地图"、订正2.11资源型张力检测机制（应长在任务/持续关注层，不是目标/驱力层）、§2.9补齐监控对象清单；DESIGN_INPUT侧补上此前完全没有入口的Area（持续关注）浏览位置，并入左栏"任务列表"混排展示。
 - 2026-07-21：**IntentGraph与MentalMap拆分为两张图**——此前一轮曾把"意图网络"和MentalModel合并成一个"IntentGraph"，模糊了外王/内圣的区分；现拆开：IntentGraph=Project+Area+serves边（纯路由功能，Event匹配只查这张图）；MentalMap=目标/驱力/信念+serves边（内圣呈现，§4严格确认流程，不参与路由）。两图靠`serves`边桥接（Project/Area→目标/驱力）不合并。MentalMap节点新增`term`字段（匹配/展示）与`serves`字段（递归追问链，复用跟Project/Area相同的字段名而不是另造`derives_from`，避免与`derived_from`同名易混）。Project/Area同步补`term`字段。全篇"MentalModel"改名"MentalMap"，"心智理解"改名"心智地图"。术语对照表补充IntentGraph/MentalMap两行。
 - 2026-07-21：完整确定组织性节点骨架——直接借PARA四类命名（Project/Area/Resource/Archive），不设"Workspace"中间概念；Session统一为单一生命周期，"持续存在"的特性完全交给Project/Area承担，去掉此前设想的会话间`continues_session_id`链接；心智理解按"有无终点"分别挂靠Project（目标）/Area（驱力信念），保持独立节点身份不被吞并；Cycle确认为纯后台概念，不与Session/Project/Area并列讨论。补齐Event（content/detail分离、cycle_id/parent_cycle_id）、Log（系统层，跟Event分开）、Session、Project、Area、Output、Material、MentalModel八个节点的具体字段。新增"两种可变性阵营"规则（主张类不可原地改/操作状态类可直接改），取代逐个节点单独讨论能不能改。新增PRD↔架构术语对照表。
