@@ -40,7 +40,7 @@
 
 三者串起来才是一条能被复盘的因果链（触发→行动→结果），单独一种都讲不出故事。
 
-**唯一的例外——用户主权下的整体清除，不是编辑**："不可篡改"约束的是系统自己不能悄悄回写/篡改历史，不是剥夺用户清除自己数据的权利。用户可以对一个具体Session（连同它名下全部Event）发起整体清除——这是一次显式、独立于分身之外的用户操作，跟3.10自省驱动"直接编辑不经确认，主权最大"是同一类原则的延伸（见§4可变性规则）。**清除的粒度是整个Session，不支持挑着删单条Event**——避免选择性删除破坏因果链的可读性（留下的记录如果引用了被删掉的那一条，会读不懂上下文），要清就整个会话一起清。这条例外的现实动机是：PRD 3.2红线2覆盖的是自伤意念、严重创伤披露这类高度敏感的对话，即使这类对话"不生成动机/信念候选"，按§2"持续记录"的要求依然要如实落盘——分身不能因为内容敏感就选择性不记，但用户事后应该保留把这段记录彻底清掉的权利，本地优先不等于没有隐私风险（设备丢失、被他人翻看、用户自己想清掉一段记录）。
+**唯一的例外——用户主权下的整体清除，不是编辑**："不可篡改"约束的是系统自己不能悄悄回写/篡改历史，不是剥夺用户清除自己数据的权利。用户可以对一个具体Session（连同它名下全部Event）发起整体清除——这是一次显式、独立于分身之外的用户操作，跟3.10自省驱动"直接编辑不经确认，主权最大"是同一类原则的延伸（见§4可变性规则）。**物理上就是删除这个Session的两个文件**（`<session_id>.md`+`<session_id>.events.jsonl`，见§3.3/§3.8），不是删目录也不是逐条挑Event删——**清除的粒度锁定在整个Session**，不支持挑着删单条Event，避免选择性删除破坏因果链的可读性（留下的记录如果引用了被删掉的那一条，会读不懂上下文），要清就整个会话一起清。这条例外的现实动机是：PRD 3.2红线2覆盖的是自伤意念、严重创伤披露这类高度敏感的对话，即使这类对话"不生成动机/信念候选"，按§2"持续记录"的要求依然要如实落盘——分身不能因为内容敏感就选择性不记，但用户事后应该保留把这段记录彻底清掉的权利，本地优先不等于没有隐私风险（设备丢失、被他人翻看、用户自己想清掉一段记录）。
 
 **清除后残留的悬空`derived_from`引用，走已有的Compile机制处理，不新造流程**：如果某条已`confirmed`的Output的`derived_from`指向被清除Session里的Event，这条Output本身不受影响（它已经是独立、确认过的记录，不因为原始出处被清除就失效），只是`derived_from`变成悬空引用——这正是PRD §5.2 Compile"批量兜底扫描"本来就要处理的情况（悬空引用自动摘除+留痕），不需要为清除单独设计一套清理逻辑。**还在`draft`状态、尚未确认的候选，如果其`derived_from`唯一指向被清除的Session，随Session一起清除**——未确认的候选还不是独立的断言，没有必要在源头被用户主动抹掉之后继续留着。
 
@@ -101,6 +101,8 @@
 
 加上容器自己的元数据文件`_area.md`/`_project.md`。这七个名字（`areas`/`projects`/`resources`/`sessions`/`materials`/`_area.md`/`_project.md`）是保留字，子节点命名不能跟它们重复。
 
+**`sessions/`槽位内部是flat文件，不是一个session一个文件夹**：每个Session对应两个用`session_id`做文件名前缀、绑在一起的sibling文件——`<session_id>.md`（元数据）和`<session_id>.events.jsonl`（这个Session自己的Event日志），直接平铺在`sessions/`下，不额外嵌套目录。这跟`resources/{kind}/`、`materials/`里每条记录都是flat文件的既有惯例一致——整个schema里没有哪个叶子记录需要自己再开一层文件夹；给Session单独开文件夹除了徒增一层嵌套没有实际收益，还会因为Session是所有节点类型里数量增长最快的一种，把"巨量小文件"问题提前恶化成"巨量小文件夹"（呼应§3.8的长期文件规模预案）。清除一个Session＝删掉`sessions/<session_id>.*`匹配到的这两个文件，不涉及目录递归删除，具体规则见§1.1。
+
 **唯一的硬性数量约束：Project至少有一个Session**——因为PRD 3.4"任务/决策驱动"的输入本来就是"用户描述的一件事"，Project的诞生天然对应至少一次交互。除此之外所有槽位对Area和Project都完全可选，没有下限——一个Area完全可以永远不长出`projects/`，只靠对话和沉淀维持（比如一个纯粹的持续关注）；一个Project也完全可以没有`resources/`（沿用祖先链里已有的沉淀，自己不产生新的）。
 
 **Session的归属规则**：物理位置只看`about_id`指向哪个具体节点，放进那个节点自己的`sessions/`——不因为是"某个子节点的会话"就往上冒泡。`about_id`为空的会话（比如没有明确对象的情绪表达）默认落进默认领域骨架里"修心"分支下的"情绪与反思"子Area（见2.6），**不落进`.wai`**——`.wai`不装任何原始内容，只装摘要和索引，见2.4。
@@ -142,14 +144,15 @@ resources/
 
 ```
 .wai/
-├── profile.md         # 摘要——综合L2-L4信息给出的"我是谁"叙述，见2.8
+├── profile.md          # 摘要——综合L2-L4信息给出的"我是谁"叙述，见2.8
 ├── self_facts.md       # 轻量自我事实（身份/年龄/职业），Profile合成的输入之一，不走完整确认仪式
-└── umg_index.md         # 索引——指向全树各处motive/belief原始记录实际位置的目录，UMG查询时先读这份索引，不用每次重新扫全树，见2.7
+├── umg_index.md         # 索引——指向全树各处motive/belief原始记录实际位置的目录，UMG查询时先读这份索引，不用每次重新扫全树，见2.7
+└── events_index.jsonl   # 索引——指向全部Event实际物理位置的加速结构（session-scoped的在各自的sessions/<session_id>.events.jsonl，系统级的在根目录system_events.jsonl），见2.7/3.7/3.8
 ```
 
-**没有`sessions/`，也没有`resources/`**——任何原始内容（会话、候选记录）该在哪个具体Area/Project下面就在哪，不会因为"内容比较私密/关于自我"就被特殊搬进这个目录。原来设想的"无about_id会话默认落进`.wai`"是错的定位；正确的落点是一个真实存在、可以被浏览的Area，见2.6"情绪与反思"。
+**没有`sessions/`，也没有`resources/`**——任何原始内容（会话、候选记录）该在哪个具体Area/Project下面就在哪，不会因为"内容比较私密/关于自我"就被特殊搬进这个目录。原来设想的"无about_id会话默认落进`.wai`"是错的定位；正确的落点是一个真实存在、可以被浏览的Area，见2.6"情绪与反思"。`events_index.jsonl`不是例外——它跟`umg_index.md`一样只是指向原始位置的索引条目，不是原始内容本身。
 
-**为什么还要隐藏（dotfile约定）**：`profile.md`/`umg_index.md`都是系统持续维护的衍生产物，不是用户直接创作或需要手动整理的内容，标记成隐藏是为了不干扰常规的Area浏览体验——用户依然可以通过Profile查看入口（2.10、设计输入包）访问这些内容，只是它们不出现在左栏"任务列表"这样的常规目录浏览里。
+**为什么还要隐藏（dotfile约定）**：`profile.md`/`umg_index.md`/`events_index.jsonl`都是系统持续维护的衍生产物，不是用户直接创作或需要手动整理的内容，标记成隐藏是为了不干扰常规的Area浏览体验——用户依然可以通过Profile查看入口（2.10、设计输入包）访问这些内容，只是它们不出现在左栏"任务列表"这样的常规目录浏览里。
 
 ### 2.5 `inbox`——未认领材料的落点
 
@@ -216,7 +219,7 @@ Focus（左栏2-3项高亮、2.5状态报告驱动的快照）**不是持久化�
 
 ## 3. 节点类型的具体字段
 
-**这些字段块基本就是对应物理文件的frontmatter schema**——`_project.md`的frontmatter对应Project{...}的字段，`resources/{kind}/*.md`每个文件的frontmatter对应Output{...}的字段，`_area.md`对应Area{...}，以此类推。**两类例外**：①Event和Log不是"一个节点一个文件"，是`events.jsonl`/`logs.jsonl`里的一行，每行是一个匹配该schema的JSON对象，不是frontmatter形式——一个是"大量、高频、需要顺序追加"的日志类数据，一个是"少量、需要独立浏览/编辑"的记录类数据，物理存储形式跟着这个差异走，不强行统一成一种格式；②Project/Area的`parent_area_id?`/`parent_project_id?`是逻辑字段而非真实frontmatter字段，文件backend里父子关系由文件夹嵌套路径表达，见3.4/3.5的具体说明。
+**这些字段块基本就是对应物理文件的frontmatter schema**——`_project.md`的frontmatter对应Project{...}的字段，`resources/{kind}/*.md`每个文件的frontmatter对应Output{...}的字段，`_area.md`对应Area{...}，以此类推。**两类例外**：①Event和Log不是"一个节点一个文件"，是JSONL文件里的一行，每行是一个匹配该schema的JSON对象，不是frontmatter形式——一个是"大量、高频、需要顺序追加"的日志类数据，一个是"少量、需要独立浏览/编辑"的记录类数据，物理存储形式跟着这个差异走，不强行统一成一种格式；**Event具体落在哪个JSONL文件，按有没有`session_id`分流**——带`session_id`的落进对应Session自己的`<session_id>.events.jsonl`，不带的（系统自主工作产生的）落进根目录`system_events.jsonl`，见3.8；②Project/Area的`parent_area_id?`/`parent_project_id?`是逻辑字段而非真实frontmatter字段，文件backend里父子关系由文件夹嵌套路径表达，见3.4/3.5的具体说明。
 
 **每个节点/Event都预留一个`schema_version`字段，为未来的schema演化占位**——这份设计过程本身就是"schema会变"的活证据（`serves`语义中途从单指belief扩展成多跳、Domain类型整个退休、kind枚举改了不止一次，都发生在设计阶段本身）；产品定位又是"随使用而增值"，用户本地会积累经年累月的数据，App自身还会持续演化。现在不需要设计完整的迁移工具链，但每个frontmatter节点和Event/Log的JSON行都该带一个`schema_version`（当前版本恒为1），把"以后一定会变"这件事在数据层面先承认掉——没有这个字段，未来任何一次调整都只能默默假设旧数据兼容，或者第一次读到旧数据报错时才现场补规则。
 
@@ -270,6 +273,8 @@ Session {
 ```
 
 **连带简化**：PRD§3.2情绪驱动A阶段"效果不好→跟用户商量是否续聊"，如果用户选择直接重开这个Session，上下文天然都在，不需要`parent_cycle_id`这类跨会话承接机制；只有用户明确选择"另起一个"时才用得上——两条路径并存。
+
+**物理存储：两个用`session_id`绑定的sibling文件，不开子文件夹**——`sessions/<session_id>.md`（这份Session{...}schema的frontmatter）+`sessions/<session_id>.events.jsonl`（这个Session自己的Event日志，只收`refs.session_id`等于这个session_id的Event）。两个文件平铺在`sessions/`下，跟`resources/{kind}/`、`materials/`里每条记录都是flat文件的惯例一致（见§2.2）。**建议`session_id`本身用自带时间排序性的ID格式**（比如ULID/KSUID而非随机UUID），这样`sessions/`目录按文件名字典序天然就是时间序，不用额外维护排序索引。
 
 ### 3.4 Project——有终点，可以递归嵌套
 
@@ -332,7 +337,7 @@ Output {
 
 **是否用过哪个Output不需要在Project上另开字段维护**——PRD 3.4 D阶段"若用了已有方法，记一次使用"、3.10"应用到当前任务"，都在Event.detail里写一个约定字段`applied_output_id`，查询"这个Project用过哪些方法"就是`WHERE about_id=project_id AND detail.applied_output_id存在`，反过来按`applied_output_id`分组就是Output的使用计数——一条Event记录同时喂给两个需求。
 
-### 3.7 `.wai`三个文件：self_facts / Profile / UMG索引
+### 3.7 `.wai`四个文件：self_facts / Profile / UMG索引 / Event索引
 
 ```
 self_facts.md（.wai/self_facts.md）
@@ -347,19 +352,26 @@ UMG索引（.wai/umg_index.md）
   指向全树各处motive/belief原始记录物理位置的索引条目：{output_id, path, kind, status, confidence}
   查询UMG时的加速结构，不是权威数据源；权威数据源是分散各处的原始Output记录本身
   新增/修改一条motive/belief记录时顺带更新对应索引条目
+
+Event索引（.wai/events_index.jsonl）
+  指向全部Event实际物理位置的索引条目：{event_id, session_id?, path, cycle_id, phase, trigger_type, ts}
+  `record_event`落盘时（不管落进哪个session的<session_id>.events.jsonl还是根目录system_events.jsonl）顺带追加一条
+  查询/调度侧（SYSTEM_ARCHITECTURE §3 Event处理Runtime）跨Session做信号积累判断、Compile/Debug/Tune全库扫描时走这份索引，不用逐个打开每个Session的Event文件
+  索引丢失/损坏时退化成全量遍历（走遍所有sessions/*.events.jsonl+system_events.jsonl）依然能得到正确结果——是加速结构，不是权威数据源，跟umg_index.md同一个设计原则；权威数据源永远是分散各处的原始Event文件本身
 ```
 
 ### 3.8 物理存储映射（新增，把讨论中定下的目录约定固化下来）
 
 ```
 data/
-├── events.jsonl              # 全局Event日志，append-only
+├── system_events.jsonl       # 系统级Event日志（无session_id，自主工作产生），append-only，见§1.1/§3.7
 ├── logs.jsonl                # 系统层Log
 │
 ├── .wai/                     # 隐藏目录，摘要与索引层，不装原始内容，见§2.4
 │   ├── profile.md
 │   ├── self_facts.md
-│   └── umg_index.md
+│   ├── umg_index.md
+│   └── events_index.jsonl
 │
 ├── areas/                    # 可见、可递归嵌套的组织结构，见§2.1-2.3
 │   ├── 成事/                  # 默认骨架，对外，见§2.6
@@ -367,11 +379,13 @@ data/
 │   │       └── 工作/
 │   │           ├── _area.md
 │   │           ├── sessions/
+│   │           │   ├── <session_id>.md
+│   │           │   └── <session_id>.events.jsonl
 │   │           ├── materials/
 │   │           ├── resources/{fact,insight,methodology,principle,motive,belief}/
 │   │           └── projects/<project_name>/
 │   │               ├── _project.md
-│   │               ├── sessions/         （至少一个）
+│   │               ├── sessions/         （至少一个，同上"<session_id>.md"+"<session_id>.events.jsonl"配对）
 │   │               ├── materials/
 │   │               ├── resources/{fact,insight,methodology,principle,motive,belief}/
 │   │               └── projects/<sub_project_name>/...
@@ -388,6 +402,8 @@ data/
 └── inbox/                    # 未认领材料，见§2.5
     └── materials/
 ```
+
+**`sessions/`下不再是空文件夹占位，而是每个Session一对flat文件**（`<session_id>.md`+`<session_id>.events.jsonl`，见§2.2/§3.3）——这是本轮为配合"用户可清除单个Session"这条数据主权规则（§1.1）而定的物理形状：Event不再全局挤在一个文件里，而是跟着产生它的Session走，清除时删这一对文件即可，不需要碰其他Session、也不需要给全局Event日志加锁。
 
 上面的"成事/工作""修心/情绪与反思"只是默认骨架的示例展开——用户可以改名、拍平、新增任意多个平级或嵌套的Area，不受这个示例结构约束，实际的层级形状由用户自己的实际情况决定。
 
@@ -431,6 +447,7 @@ Cycle不是一个需要用户理解的概念，纯粹是Event.cycle_id/parent_cy
 
 ## 变更记录
 
+- 2026-07-22：**Event物理存储从单一全局文件改成按Session分片，敲定上一轮"用户视角"新增的Session清除功能该怎么落地**（架构师视角review的第7处，此前一直在讨论，本轮定稿）。①`sessions/`槽位内部改成flat文件对——每个Session是`<session_id>.md`+`<session_id>.events.jsonl`两个平铺文件，不开子文件夹（讨论过"要不要给Session开专属文件夹"，结论是不需要：跟`resources/{kind}/`/`materials/`的flat文件惯例一致，且Session是所有节点类型里数量增长最快的，开文件夹会把§3.8已经记录的"巨量小文件"预案提前恶化成"巨量小文件夹"）；②没有`session_id`的Event（Compile/Debug/Tune/外王内圣提取/Profile合成等自主工作产生的）不再挤进同一份全局文件，改名`system_events.jsonl`留在根目录，跟`logs.jsonl`同级同性质，不需要专门文件夹；③新增`.wai/events_index.jsonl`——跟`umg_index.md`同一个设计模式（加速索引、非权威数据源、丢失退化成全量遍历依然正确），供Runtime做跨Session的信号积累查询/Compile-Debug-Tune全库扫描用，不用逐个打开每个Session的Event文件；④§1.1清除机制的描述同步收紧——"清除Session"具体就是删除这两个sibling文件，不是删目录；⑤§3.8物理存储映射、§3.3/§3.7/§2.2相应位置同步更新。跟这轮定稿联动的SYSTEM_ARCHITECTURE.md（Runtime怎么用这份索引做调度、并发锁粒度、清除操作的具体实现）改动见该文档变更记录。
 - 2026-07-22：**从架构师视角review落地2处**（另有1处events.jsonl分片存储的具体设计仍在讨论，见SYSTEM_ARCHITECTURE变更记录对应条目）。①`§3`intro补充`schema_version`字段，为frontmatter节点和Event/Log的未来schema演化预留版本占位，当前恒为1，不设计完整迁移工具链，只是不让"以后一定会变"这件事在数据层面处于完全没占位的状态；②`§3.8`补充长期文件规模的预案——"每条Output/Material一个独立文件"用满几年可能在单个kind目录下积累数千上万文件，属于已知的文件系统性能痛点类别，现在不处理，先记一句"数据量大到阈值后按年月加子目录分片"的应对预案。
 - 2026-07-22：**从用户视角review发现的问题落地——新增Event不可篡改原则的唯一例外：用户主权下的Session整体清除**。①§1.1新增说明：用户可以对一个具体Session连同其名下全部Event发起整体物理清除，跟3.10"直接编辑不经确认，主权最大"是同一类原则的延伸，粒度锁定在整个Session（不支持挑单条Event删，避免破坏因果链可读性）；②动机是PRD 3.2红线2覆盖的高危对话（自伤意念、严重创伤披露）即使不生成动机/信念候选，按"持续记录"要求依然要如实落盘，用户理应保留事后彻底清除的权利，本地优先不等于没有隐私风险；③清除后残留的悬空`derived_from`引用不新造机制，直接复用PRD §5.2 Compile"批量兜底扫描"已有的悬空引用自动摘除+留痕能力，draft状态的候选如果唯一来源被清除则随之清除；④§4可变性规则补一句指回§1.1这条例外。跟这轮修复联动的PRD.md（免打扰/批量归档/持续记录条款说明）、SYSTEM_ARCHITECTURE.md（清除是UI-only路径不给LLM工具）、DESIGN_INPUT.md（设置入口/全局搜索/会话清除按钮/移动捕捉缺口/导出功能）改动见各自变更记录。
 - 2026-07-21：**文档改名`ARCHITECTURE.md`→`DATA_ARCHITECTURE.md`，新增姊妹文档`SYSTEM_ARCHITECTURE.md`**——原名暗示"覆盖全部架构"，但内容一直只是数据域/节点schema/物理存储这一层，没有系统怎么运行、LLM怎么被调用、Event总线怎么实现这些运行时架构。改名让文档名字精确反映实际范围，运行时这一层单独开新文档，不塞进这份已经很长的数据模型文档里。
