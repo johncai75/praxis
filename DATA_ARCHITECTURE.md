@@ -188,6 +188,8 @@ areas/
 
 用户可以直接采纳、改名、删除、重组、新增——一旦创建，所有Area走同一套规则，没有"默认的"和"用户建的"这种特殊身份区分，包括"成事"/"修心"这两个顶层分支本身也能被改名或拍平。**这几个默认Area的创建本身也走Event**（`source: system_internal`）——不是App安装时凭空写死的数据，是冷启动流程触发的一次系统内部处理产生的记录，跟"Event队列是运行骨架，一切节点变化都留痕"这条原则保持一致，不搞特殊。具体机制描述见PRD §2冷启动部分。
 
+**"成事/修心"这两个默认Area的名字，跟DESIGN_INPUT左栏"成事/修心"两个Tab是同一套措辞，但两者是不同层面的东西，不要混为一谈**——默认Area是数据组织结构里的两个具体节点，用户可以改名/拍平/删除；左栏Tab归属靠的是内容种类（Project/外王kind→成事Tab，情绪驱动/内圣kind→修心Tab），不是"这条内容挂在哪个Area底下"。这条特意设计成互相独立，是因为如果Tab归属跟着这两个默认Area走，用户一旦重组Area结构（比如把"成事"拍平、把"工作"提到顶层），Tab归属判据就没有着落了——UI层的Tab划分具体机制见DESIGN_INPUT §1。
+
 ### 2.7 UMG：对`resources/{motive,belief}`的聚合查询，靠`.wai/umg_index.md`加速
 
 **UMG = 对整棵树执行`**/resources/{motive,belief}/**`聚合查询的结果**，不是一个单独维护的完整副本。含未confirmed的候选，允许不精确——它是持续在动的**估计层**，不追求每一条都准确，只追求整体上足够贴近。
@@ -466,6 +468,7 @@ Cycle不是一个需要用户理解的概念，纯粹是Event.cycle_id/parent_cy
 
 ## 变更记录
 
+- 2026-07-22：**§2.6补充说明，配合DESIGN_INPUT左栏拆成"成事/修心"两个Tab**——明确默认Area"成事/修心"（数据组织结构里的具体节点，可改名可拍平）跟左栏"成事/修心"两个Tab（UI导航层面的划分）是两回事：Tab归属靠内容种类（Project/外王kind、情绪驱动/内圣kind），不靠"挂在哪个Area底下"，这样用户重组Area结构时Tab划分不会跟着散架。不涉及schema变动，纯粹是防止两套同名概念被读者混为一谈。
 - 2026-07-22：**从实现和验证视角review落地3处，配合SYSTEM_ARCHITECTURE同轮修复**。①Output的`confidence?`字段补上具体语义——净使用信号计数（正向−负向），不是归一化概率，此前只说"随使用被检验"没有给出可实现的计算方式，具体机制见SYSTEM_ARCHITECTURE §2.5；②`§3.2` Log schema新增`llm_call?`字段（`prompt_core_version`/`tune_overrides_version`/`dynamic_context`/`raw_response`），让一次被质疑的判断事后能被复现/诊断，此前Log只记运维层信息（耗时/成本/报错），没有留存足以重放一次具体LLM调用的内容；③`.wai`新增第五个文件`tune_overrides.md`（§2.4/§3.7/§3.8同步更新）——§5 Tune确认后的措辞/阈值调整只对单个用户生效的物理落点，解决"固定核心构建时编译共享、Tune按用户运行时产出调整"这两者此前没有存储层落点的问题。
 - 2026-07-22：**收尾Session清除功能最后遗留的连带问题——提取循环Event可能残留被清除Session的原文**。用户确认方向："需要清理，但也会有日常的后台服务来消除这些不一致"——不需要清除动作本身做实时级联删除，走已有的PRD §5.2 Compile"批量兜底扫描"节奏即可。①§1.1原有的"悬空引用走Compile处理"拆成两类分别说明：`derived_from`悬空（Output独立不受影响，只摘指针）与`parent_cycle_id`悬空（携带这个字段的Event的`content`/`detail`经常直接摘引原始对话，必须连内容一起清空，不能只摘指针，否则清除没有真正达到目的）；②两类都维持"日常后台巡检消除，不是清除时同步级联"这条节奏，不新增机制。至此Session清除功能（存储分片+清除机制+残留内容清理）三个环节全部定稿。
 - 2026-07-22：**Event物理存储从单一全局文件改成按Session分片，敲定上一轮"用户视角"新增的Session清除功能该怎么落地**（架构师视角review的第7处，此前一直在讨论，本轮定稿）。①`sessions/`槽位内部改成flat文件对——每个Session是`<session_id>.md`+`<session_id>.events.jsonl`两个平铺文件，不开子文件夹（讨论过"要不要给Session开专属文件夹"，结论是不需要：跟`resources/{kind}/`/`materials/`的flat文件惯例一致，且Session是所有节点类型里数量增长最快的，开文件夹会把§3.8已经记录的"巨量小文件"预案提前恶化成"巨量小文件夹"）；②没有`session_id`的Event（Compile/Debug/Tune/外王内圣提取/Profile合成等自主工作产生的）不再挤进同一份全局文件，改名`system_events.jsonl`留在根目录，跟`logs.jsonl`同级同性质，不需要专门文件夹；③新增`.wai/events_index.jsonl`——跟`umg_index.md`同一个设计模式（加速索引、非权威数据源、丢失退化成全量遍历依然正确），供Runtime做跨Session的信号积累查询/Compile-Debug-Tune全库扫描用，不用逐个打开每个Session的Event文件；④§1.1清除机制的描述同步收紧——"清除Session"具体就是删除这两个sibling文件，不是删目录；⑤§3.8物理存储映射、§3.3/§3.7/§2.2相应位置同步更新。跟这轮定稿联动的SYSTEM_ARCHITECTURE.md（Runtime怎么用这份索引做调度、并发锁粒度、清除操作的具体实现）改动见该文档变更记录。
