@@ -19,7 +19,7 @@
 - [`PRD.md`](PRD.md)——产品需求：十个核心触发点+分身自主完成的工作、PDCA处理框架、外王/内圣产出提取规则、UMG/Profile合成、系统自主进化、路线图、用户旅程
 - [`DESIGN_INPUT.md`](DESIGN_INPUT.md)——界面设计输入包：左中右三栏信息架构、文案清单、组件级约束清单
 - [`DATA_ARCHITECTURE.md`](DATA_ARCHITECTURE.md)——数据架构：数据域、节点schema、物理存储映射、可变性规则（原名`ARCHITECTURE.md`，2026-07-21改名以准确反映范围——只管数据长什么样，不管系统怎么跑）
-- [`SYSTEM_ARCHITECTURE.md`](SYSTEM_ARCHITECTURE.md)——系统架构：系统拓扑（本地优先+账号订阅+双模式LLM接入+外部系统常驻监控）、LLM交互架构（静态编译prompt+主/子Agent+工具集设计）、Event处理Runtime（按Session分片存储+跨Session聚合索引）、检索技术实现、并发/错误恢复
+- [`SYSTEM_ARCHITECTURE.md`](SYSTEM_ARCHITECTURE.md)——系统架构：系统拓扑（本地优先+账号订阅+双模式LLM接入+外部系统常驻监控）、LLM交互架构（静态编译prompt+主/子Agent+工具集设计）、Event处理Runtime（按Session分片存储+跨Session聚合索引）、双邻域检索+意图网络引擎（独立先行组件）、并发/错误恢复、测试与验证策略
 
 ## 命名
 

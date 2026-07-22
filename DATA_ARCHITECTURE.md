@@ -151,14 +151,14 @@ resources/
 .wai/
 ├── profile.md           # 摘要——综合L2-L4信息给出的"我是谁"叙述，见2.8
 ├── self_facts.md        # 轻量自我事实（身份/年龄/职业），Profile合成的输入之一，不走完整确认仪式
-├── umg_index.md          # 索引——指向全树各处motive/belief原始记录实际位置的目录，UMG查询时先读这份索引，不用每次重新扫全树，见2.7
+├── intent_graph.jsonl    # 意图网络的编译产物——motive/belief节点+Project/Area锚点+全部双向边，见2.7/§3.7（原umg_index.md，本轮升级改名）
 ├── events_index.jsonl    # 索引——指向全部Event实际物理位置的加速结构（session-scoped的在各自的sessions/<session_id>.events.jsonl，系统级的在根目录system_events.jsonl），见2.7/3.7/3.8
 └── tune_overrides.md     # §5 Tune确认后产出的措辞偏好/判断阈值覆盖，只对这个用户生效，见SYSTEM_ARCHITECTURE §2.1
 ```
 
-**没有`sessions/`，也没有`resources/`**——任何原始内容（会话、候选记录）该在哪个具体Area/Project下面就在哪，不会因为"内容比较私密/关于自我"就被特殊搬进这个目录。原来设想的"无about_id会话默认落进`.wai`"是错的定位；正确的落点是一个真实存在、可以被浏览的Area，见2.6"情绪与反思"。`events_index.jsonl`不是例外——它跟`umg_index.md`一样只是指向原始位置的索引条目，不是原始内容本身。
+**没有`sessions/`，也没有`resources/`**——任何原始内容（会话、候选记录）该在哪个具体Area/Project下面就在哪，不会因为"内容比较私密/关于自我"就被特殊搬进这个目录。原来设想的"无about_id会话默认落进`.wai`"是错的定位；正确的落点是一个真实存在、可以被浏览的Area，见2.6"情绪与反思"。`intent_graph.jsonl`/`events_index.jsonl`不是例外——它们是从原始记录**编译**出来的衍生产物，不是原始内容本身。
 
-**为什么还要隐藏（dotfile约定）**：`profile.md`/`umg_index.md`/`events_index.jsonl`/`tune_overrides.md`都是系统持续维护的衍生产物，不是用户直接创作或需要手动整理的内容，标记成隐藏是为了不干扰常规的Area浏览体验——用户依然可以通过Profile查看入口（2.10、设计输入包）访问这些内容，只是它们不出现在左栏"任务列表"这样的常规目录浏览里。
+**为什么还要隐藏（dotfile约定）**：`profile.md`/`intent_graph.jsonl`/`events_index.jsonl`/`tune_overrides.md`都是系统持续维护的衍生产物，不是用户直接创作或需要手动整理的内容，标记成隐藏是为了不干扰常规的Area浏览体验——用户依然可以通过Profile查看入口（2.10、设计输入包）访问这些内容，只是它们不出现在左栏"任务列表"这样的常规目录浏览里。
 
 ### 2.5 `inbox`——未认领材料的落点
 
@@ -190,11 +190,13 @@ areas/
 
 **"成事/修心"这两个默认Area的名字，跟DESIGN_INPUT左栏"成事/修心"两个Tab是同一套措辞，但两者是不同层面的东西，不要混为一谈**——默认Area是数据组织结构里的两个具体节点，用户可以改名/拍平/删除；左栏Tab归属靠的是内容种类（Project/外王kind→成事Tab，情绪驱动/内圣kind→修心Tab），不是"这条内容挂在哪个Area底下"。这条特意设计成互相独立，是因为如果Tab归属跟着这两个默认Area走，用户一旦重组Area结构（比如把"成事"拍平、把"工作"提到顶层），Tab归属判据就没有着落了——UI层的Tab划分具体机制见DESIGN_INPUT §1。
 
-### 2.7 UMG：对`resources/{motive,belief}`的聚合查询，靠`.wai/umg_index.md`加速
+### 2.7 UMG与意图网络：聚合查询 + 编译产物`intent_graph.jsonl`
 
 **UMG = 对整棵树执行`**/resources/{motive,belief}/**`聚合查询的结果**，不是一个单独维护的完整副本。含未confirmed的候选，允许不精确——它是持续在动的**估计层**，不追求每一条都准确，只追求整体上足够贴近。
 
-**`umg_index.md`是这个查询的加速索引，不是原始记录的复制**——每次新增/修改一条motive/belief记录时顺带更新索引条目（指向记录的物理路径+基本元信息，比如kind/status/confidence），查询UMG时先读索引定位，不需要每次都重新遍历全树；索引失效或缺失时，退化成全树扫描依然能得到正确结果——索引是性能优化，不是权威数据源，权威数据源永远是分散在各处的原始记录本身。
+**意图网络 = UMG的全部节点 + 全部`serves`边 + Project/Area的锚点边**——比UMG多出来的是"边"这一维：motive→更深motive→belief的追问链，加上Project/Area通过`serves`挂进网络的入口。这张图是检索联想（意图邻域查询）、提取比对（新候选跟谁比）、合并候选发现、Debug语义扫描分簇、Focus链传导这五类操作共同的运行基础——**是整个系统的核心数据结构，不是一个附属的加速缓存**。
+
+**`intent_graph.jsonl`（原`umg_index.md`，本轮升级改名）是这张图的编译产物，类比代码编译**：原始记录（motive/belief的frontmatter、`_project.md`/`_area.md`的`serves`字段）是源代码，永远是唯一权威；`intent_graph.jsonl`是从源码编译出的符号表+交叉引用表，被所有图操作重度依赖，但**任何时候都可以从源码全量重编译再生**——"索引不是权威数据源"这条原则不变，只是它的角色从"可有可无的缓存"升级为"必须存在、丢了就重编译的编译产物"。两种编译模式见§3.7；具体的引擎组件（独立开发、独立验证）见SYSTEM_ARCHITECTURE §4.2。
 
 **统一的抽取入口，不按触发来源人为拆开**：§3/§4的提取循环共享同一份输入列表（=§2里所有会催生提取信号的A阶段产出：材料已用、任务完成、对话问题已解决、缺口反复出现、多次同类接管），P阶段同时问两个问题——"这次信号有没有值得往外王方向（fact/insight/methodology/principle）提炼的东西"和"有没有值得往内圣方向（motive/belief）提炼的东西"，两个都要问，一次信号可能同时产出两个方向的候选，也可能都没有，不按信号来源预先分配好只走一条路。
 
@@ -218,10 +220,10 @@ UMG允许偏差；**Profile必须是被确认过的**——两者的更新规则
 
 ### 2.9 Focus：不落盘，实时查询
 
-Focus（左栏2-3项高亮、2.5状态报告驱动的快照）**不是持久化的文件**，是请求时对"`.wai`里的Profile/索引 + Area/Project活动信号"现算出来的结果——它依赖的数据（Profile、UMG索引）物理上存在`.wai`，但Focus结果本身从不落盘，每次要用就现算，不产生新文件。排序信号有两个：
+Focus（左栏2-3项高亮、2.5状态报告驱动的快照）**不是持久化的文件**，是请求时对"`.wai`里的Profile/意图网络 + Area/Project活动信号"现算出来的结果——它依赖的数据（Profile、`intent_graph.jsonl`）物理上存在`.wai`，但Focus结果本身从不落盘，每次要用就现算，不产生新文件。排序信号有两个：
 
 1. **活跃度**——这个Area/Project最近有没有Event在动
-2. **UMG关联度**——通过`serves`边，这个Area/Project是不是正服务于一个当前被强调的motive/belief——**判断时沿`serves`链一路传导，不是只看直接一跳**：一个Project直接服务的motive哪怕本身不算"当前被强调"，只要这条链再往下几层连到了一个被强调的belief或更深motive，也该算数，避免多跳链条中间的节点拿不到该有的助推
+2. **UMG关联度**——通过`serves`边，这个Area/Project是不是正服务于一个当前被强调的motive/belief——**判断时沿`serves`链一路传导，不是只看直接一跳**：一个Project直接服务的motive哪怕本身不算"当前被强调"，只要这条链再往下几层连到了一个被强调的belief或更深motive，也该算数，避免多跳链条中间的节点拿不到该有的助推。**链传导直接在`intent_graph.jsonl`的边上遍历**——此前索引条目没有边，链传导实际要逐个打开原始记录文件才能拿到`serves`，按那个设计Focus根本跑不快，本轮索引升级顺带修好这一点
 
 一个Project哪怕本周活跃度不是最高，只要它背后的链条上有正被反复关注的内容，也该被拉进Focus；反过来，活跃度很高但跟任何motive/belief都没关联的东西，排序上不该天然占优。两个信号具体怎么加权本轮不细定，这里只定规则形状：不是纯活跃度单一信号。不落盘意味着不需要操心"什么时候该刷新"这类问题——每次要用就现算。
 
@@ -352,7 +354,7 @@ Output {
 
 **是否用过哪个Output不需要在Project上另开字段维护**——PRD 3.4 D阶段"若用了已有方法，记一次使用"、3.10"应用到当前任务"，都在Event.detail里写一个约定字段`applied_output_id`，查询"这个Project用过哪些方法"就是`WHERE about_id=project_id AND detail.applied_output_id存在`，反过来按`applied_output_id`分组就是Output的使用计数——一条Event记录同时喂给两个需求。
 
-### 3.7 `.wai`五个文件：self_facts / Profile / UMG索引 / Event索引 / Tune调整层
+### 3.7 `.wai`五个文件：self_facts / Profile / 意图网络 / Event索引 / Tune调整层
 
 ```
 self_facts.md（.wai/self_facts.md）
@@ -363,22 +365,43 @@ Profile（.wai/profile.md）
   更新走确认流程（候选版本→§2.6确认→替换旧版本），不是自动覆盖
   历史靠Event轨迹追溯，不用evolved_from版本链
 
-UMG索引（.wai/umg_index.md）
-  指向全树各处motive/belief原始记录物理位置的索引条目：{output_id, path, kind, status, confidence}
-  查询UMG时的加速结构，不是权威数据源；权威数据源是分散各处的原始Output记录本身
-  新增/修改一条motive/belief记录时顺带更新对应索引条目
+意图网络（.wai/intent_graph.jsonl，原umg_index.md，本轮升级改名换格式）
+  意图网络的编译产物，每行一个图节点。节点范围：全部motive/belief记录 + 有serves边的Project/Area（锚点节点）。
+  第一版不把外王四kind（fact/insight/methodology/principle）收进来做全量节点，它们靠derived_from挂在网络边缘。
+
+  节点条目 {
+    id, path, kind, status, confidence?, term?
+    serves_out: [target_id]       # 出边——这个节点serves谁（Project/Area→motive，motive→更深motive或belief）
+    serves_in:  [source_id]       # 入边——谁serves这个节点；反向边是联想查询的命脉（"哪些Project在服务这条
+                                  #   动机"全靠它，否则要扫全部_project.md），源码里没有这个字段，编译时反推生成
+    evolved_from? / evolved_by?   # 版本链，双向（evolved_by同样是编译时反推的）
+    derived_from: [evidence_id]   # 证据链（Event/Session/Material），Session清除的级联清理靠它定位受牵连节点
+    tensions: [{peer_id, resolution}]  # 3.11裁决留痕——张力共存/合并/二选一的关系标注
+    source_hash                   # 源记录的内容指纹，增量编译判断"源变没变"用
+  }
+
+  两种编译模式：
+  ①增量编译——所有写入都经过SYSTEM_ARCHITECTURE §2.3的领域动作工具（LLM没有原始文件写入权限），
+    增量编译挂在工具实现里天然不漏：propose_output落draft→插节点；确认/拒绝→status翻转；
+    3.11合并→被并节点的serves_in整批重指向幸存节点+归档标记；Session清除→按derived_from定位级联标记
+  ②全量重编译——扫**/resources/{motive,belief}/ + 全部_project.md/_area.md，从源码重建整张图，
+    索引丢失/损坏的恢复路径，任何时候可行；"增量编译结果≡全量重编译结果"是引擎的核心不变量
+    （SYSTEM_ARCHITECTURE §4.2的property测试专门验证这条）
+  权威数据源永远是分散各处的原始记录（源代码），intent_graph.jsonl是编译产物——被重度依赖，但可再生
 
 Event索引（.wai/events_index.jsonl）
   指向全部Event实际物理位置的索引条目：{event_id, session_id?, path, cycle_id, phase, trigger_type, ts}
   `record_event`落盘时（不管落进哪个session的<session_id>.events.jsonl还是根目录system_events.jsonl）顺带追加一条
   查询/调度侧（SYSTEM_ARCHITECTURE §3 Event处理Runtime）跨Session做信号积累判断、Compile/Debug/Tune全库扫描时走这份索引，不用逐个打开每个Session的Event文件
-  索引丢失/损坏时退化成全量遍历（走遍所有sessions/*.events.jsonl+system_events.jsonl）依然能得到正确结果——是加速结构，不是权威数据源，跟umg_index.md同一个设计原则；权威数据源永远是分散各处的原始Event文件本身
+  索引丢失/损坏时退化成全量遍历（走遍所有sessions/*.events.jsonl+system_events.jsonl）依然能得到正确结果——是加速结构，不是权威数据源，跟intent_graph.jsonl同一个"源码权威、产物可再生"原则
 
 Tune调整层（.wai/tune_overrides.md）
   §5.2 Tune确认后产出的措辞偏好/判断阈值覆盖，只对这一个用户生效，不回写共享的固定编译prompt
   拼装系统提示词时紧跟固定核心之后、动态场景数据之前追加，保持固定核心作为prompt缓存前缀不被打断，见SYSTEM_ARCHITECTURE §2.1
   Tune"处理逻辑/算法"这类没法表达成prompt片段的调整不写在这里，走单独的改进信号记录，留给未来版本迭代，见SYSTEM_ARCHITECTURE §2.1
 ```
+
+**"意图邻域"——图上的一等查询概念**：给定任意节点（Project/Area/motive/belief），沿`serves_out`/`serves_in`双向走k跳可达的节点集合。检索（物理祖先链∪意图邻域）、提取比对（新候选跟提议挂点的邻域内同kind节点比）、Debug扫描（邻域分簇、簇内比对）、Focus链传导，四类操作引用的都是这同一个定义，不各自另造范围概念。具体机制见SYSTEM_ARCHITECTURE §4。
 
 ### 3.8 物理存储映射（新增，把讨论中定下的目录约定固化下来）
 
@@ -390,7 +413,7 @@ data/
 ├── .wai/                     # 隐藏目录，摘要与索引层，不装原始内容，见§2.4
 │   ├── profile.md
 │   ├── self_facts.md
-│   ├── umg_index.md
+│   ├── intent_graph.jsonl
 │   ├── events_index.jsonl
 │   └── tune_overrides.md
 │
@@ -458,7 +481,8 @@ Cycle不是一个需要用户理解的概念，纯粹是Event.cycle_id/parent_cy
 | "A的产出=新循环P输入" | Event.refs.parent_cycle_id |
 | "会话由用户自己管理" | Session列表，靠`about_id`/`initiator`筛选分组，可重开 |
 | （PRD未直接命名，隐含在3.4"新旧任务判断"的语义关联机制里） | Area/Project的容器结构+祖先链检索，外王/路由用 |
-| UMG | 对整棵树`resources/{motive,belief}`的聚合查询，靠`.wai/umg_index.md`加速，见§2.7 |
+| UMG | 对整棵树`resources/{motive,belief}`的聚合查询，见§2.7 |
+| 意图网络（编译产物） | `.wai/intent_graph.jsonl`——UMG节点+serves边+Project/Area锚点，检索联想/提取比对/合并/Debug/Focus共同的运行基础，见§2.7/§3.7 |
 | Profile | `.wai/profile.md`，确认过的事实层摘要，见§2.8 |
 | Focus | 不落盘的实时排序结果，读取`.wai`里的数据现算，见§2.9 |
 | §4"对候选连续追问为什么想要这个" | Output(kind=motive)的`serves`边（追问链，最终收敛到belief） |
@@ -468,6 +492,7 @@ Cycle不是一个需要用户理解的概念，纯粹是Event.cycle_id/parent_cy
 
 ## 变更记录
 
+- 2026-07-23：**意图网络升级为一等数据结构，`umg_index.md`退役，改名换格式为`intent_graph.jsonl`——类比代码编译**。起因是用户指出"基于意图的检索、提取、合并、debug是整个设计的核心，但没有完全设计好"，诊断确认：serves链构成的意图图谱此前"存了但没在用"——检索只走物理祖先链、提取的"与已有内容比对"机制悬空、合并只有出路没有候选发现入口、Debug字面上是O(n²)全库比对，且旧索引条目`{output_id, path, kind, status, confidence}`没有任何边，连已定义的Focus链传导实际都要逐个开文件才能跑。本轮落地：①索引条目升级为带双向边的图节点（`serves_out`/`serves_in`/`evolved_from`/`evolved_by`/`derived_from`证据链/`tensions`裁决留痕/`source_hash`），`serves_in`反向边编译时反推生成，是"哪些Project服务这条动机"类联想查询的命脉；②节点范围=全部motive/belief+有serves边的Project/Area锚点，外王四kind第一版不做全量节点；③明确编译类比——原始记录是源代码（唯一权威），`intent_graph.jsonl`是编译产物（被重度依赖但永远可全量重编译再生），"索引非权威"原则不变，角色从可有可无的缓存升级为必须存在的编译产物；④两种编译模式：增量编译挂在§2.3领域动作工具的实现里（所有写入过工具这个瓶颈口，天然不漏），全量重编译作为恢复路径，"增量≡全量"是核心不变量；⑤新增"意图邻域"一等查询概念（沿双向边k跳可达集合），检索/提取比对/Debug分簇/Focus传导四类操作共用同一定义；⑥§2.9 Focus补充链传导直接跑图（旧设计实际跑不快，顺带修复）。引擎组件（独立开发验证）见SYSTEM_ARCHITECTURE §4.2，配套的PRD机制修订见PRD变更记录。
 - 2026-07-22：**§2.6补充说明，配合DESIGN_INPUT左栏拆成"成事/修心"两个Tab**——明确默认Area"成事/修心"（数据组织结构里的具体节点，可改名可拍平）跟左栏"成事/修心"两个Tab（UI导航层面的划分）是两回事：Tab归属靠内容种类（Project/外王kind、情绪驱动/内圣kind），不靠"挂在哪个Area底下"，这样用户重组Area结构时Tab划分不会跟着散架。不涉及schema变动，纯粹是防止两套同名概念被读者混为一谈。
 - 2026-07-22：**从实现和验证视角review落地3处，配合SYSTEM_ARCHITECTURE同轮修复**。①Output的`confidence?`字段补上具体语义——净使用信号计数（正向−负向），不是归一化概率，此前只说"随使用被检验"没有给出可实现的计算方式，具体机制见SYSTEM_ARCHITECTURE §2.5；②`§3.2` Log schema新增`llm_call?`字段（`prompt_core_version`/`tune_overrides_version`/`dynamic_context`/`raw_response`），让一次被质疑的判断事后能被复现/诊断，此前Log只记运维层信息（耗时/成本/报错），没有留存足以重放一次具体LLM调用的内容；③`.wai`新增第五个文件`tune_overrides.md`（§2.4/§3.7/§3.8同步更新）——§5 Tune确认后的措辞/阈值调整只对单个用户生效的物理落点，解决"固定核心构建时编译共享、Tune按用户运行时产出调整"这两者此前没有存储层落点的问题。
 - 2026-07-22：**收尾Session清除功能最后遗留的连带问题——提取循环Event可能残留被清除Session的原文**。用户确认方向："需要清理，但也会有日常的后台服务来消除这些不一致"——不需要清除动作本身做实时级联删除，走已有的PRD §5.2 Compile"批量兜底扫描"节奏即可。①§1.1原有的"悬空引用走Compile处理"拆成两类分别说明：`derived_from`悬空（Output独立不受影响，只摘指针）与`parent_cycle_id`悬空（携带这个字段的Event的`content`/`detail`经常直接摘引原始对话，必须连内容一起清空，不能只摘指针，否则清除没有真正达到目的）；②两类都维持"日常后台巡检消除，不是清除时同步级联"这条节奏，不新增机制。至此Session清除功能（存储分片+清除机制+残留内容清理）三个环节全部定稿。
