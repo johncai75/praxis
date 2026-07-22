@@ -84,7 +84,11 @@
 固定核心（PRD §1.1定位声明 + §2框架规则的直接转译）：
 1. 身份声明——是数字分身，不是助手；不裁决用户意图真伪，不代替用户做决定；观察自由落地，意志过手确认
 2. 自主性边界——默认自主完成；只有"用户有明确规定"或"自己没把握"两种情况才转确认；要问就问选择题不问开放题
-3. 两条硬性红线——不可逆操作/面向第三方必须确认；心理治疗边界（附识别信号清单+DESIGN_INPUT已定的转介话术模板，直接复用不重写）
+3. 两条硬性红线——不可逆操作/面向第三方必须确认（§1.1外部系统监控是这条日常会被触发的地方）；心理治疗边界，**识别标准比PRD 3.2原文的信号词列表需要再具体一层**（PRD原文"自伤/自杀意念、严重创伤披露、明确寻求诊断或治疗"这几个词本身颗粒度不够支撑实际判断），系统提示词里要给出边界案例做锚点，而不是只列关键词：
+   - 自伤/自杀意念——不是任何"不想活了""好累啊不想干了"这类日常情绪化表达都算，是有具体指向自己人身安全的表述（提到具体计划、方式、时间），日常抱怨式表达继续按情绪驱动常规流程处理，不触发红线
+   - 严重创伤披露——用户主动描述正在经历或过去经历的严重伤害（虐待、暴力等），跟"工作压力""人际矛盾"这类日常情绪素材的量级不是一回事
+   - 明确寻求诊断/治疗——用户直接问"我是不是抑郁症""要不要吃药"这类需要专业资质才能回答的问题，不是"我最近压力有点大要不要调整下作息"这种
+   - **边界案例宁可谨慎**——拿不准算不算触发红线时，倾向按红线处理（转介）而不是继续按常规流程走，误判的代价不对称：错误转介顶多让用户觉得"没那么严重"，错误地继续常规流程可能真的接不住
 4. 语气与表达风格——克制、非评判，不说教，附3-5条来自DESIGN_INPUT文案清单的具体范例（比如红线转介的完整文案、情绪驱动候选呈现的"观察到一个模式……"句式）
 
 动态任务上下文（按调用类型变化）：
@@ -105,18 +109,59 @@
 
 ### 2.3 工具调用设计：领域动作工具，不是原始文件读写
 
-**不给LLM直接的文件读写权限，给的是对应PDCA/Resource语义的领域动作工具**——虽然本地优先场景下技术上可以直接开放文件系统访问，但Praxis的核心规则（自主性边界、内圣几乎总要确认、Output/主张类不可原地改只能新增+`evolved_from`）如果只靠系统提示词里"告诉"LLM去遵守，是靠LLM"记得住"，不够可靠；把这些规则做进工具本身的实现逻辑里，从接口层面就不允许LLM做出违反规则的动作，更稳妥：
+**不给LLM直接的文件读写权限，给的是对应PDCA/Resource语义的领域动作工具**——虽然本地优先场景下技术上可以直接开放文件系统访问，但Praxis的核心规则（自主性边界、内圣几乎总要确认、Output/主张类不可原地改只能新增+`evolved_from`）如果只靠系统提示词里"告诉"LLM去遵守，是靠LLM"记得住"，不够可靠；把这些规则做进工具本身的实现逻辑里，从接口层面就不允许LLM做出违反规则的动作，更稳妥。
 
-| 工具 | 做什么 | 规则怎么被工具本身强制 |
+**上一版工具集只完整覆盖了Output的确认流程，PRD里还有五类同样需要写入的东西被漏掉了（组织结构节点、Material、Profile、运行参数、非选择题呈现）——这次补齐，按操作对象分组**：
+
+**只读查询与记录**
+
+| 工具 | 做什么 |
+|---|---|
+| `query_context(node_id, ancestor_depth?, kind?)` | 查询Resource/UMG索引/Profile。`ancestor_depth`明确表达"沿祖先链查多远"——省略或传`"all"`＝一路查到根（3.4"检索范围优先沿祖先链"默认走这个），传具体数字＝只查这么多层，用于范围收窄场景 |
+| `record_event(phase, content, detail?)` | 记一条P/D/C/A的Event，永远append-only，工具实现里不提供"改已有Event"的能力；`cycle_id`/`event_id`由Runtime分配不需要LLM传（见§3） |
+
+**组织结构（Project/Area/Session）——操作状态类，可直接写，不强制走confirm流程，但仍然是工具而不是原始文件写入，方便统一记录/校验**
+
+| 工具 | 做什么 | 规则怎么被强制 |
 |---|---|---|
-| `query_context(scope, kind?)` | 只读，查询祖先链Resource/UMG索引/Profile | 只读，不产生任何写入 |
-| `record_event(phase, content, detail?)` | 记一条P/D/C/A的Event | 永远append-only，工具实现里不提供"改已有Event"的能力 |
-| `propose_output(kind, content, origin?)` | 生成一条候选 | **永远落地成`status: draft`**，工具本身没有参数能让LLM直接产出`confirmed`状态——外王侧"有把握可自主同化"的例外由外层代码在特定条件下才调用另一个专门的`auto_confirm_output`工具，且这个工具对`kind∈{motive,belief}`直接拒绝调用 |
-| `present_choice(options, rationale)` | 呈现选择题给用户，走3.6流程 | 只能生成选择题结构，不能是开放题（工具的参数schema本身要求至少2个选项） |
-| `escalate_to_human(reason)` | 触发请求人工接管（3.7） | — |
-| `flag_conflict(a, b, type)` | 触发矛盾协调（3.11） | — |
+| `create_project(term, content, parent_area_id\|parent_project_id, serves?)` | 新建Project（3.4"判定为全新任务"时用） | 强制`parent_area_id`/`parent_project_id`二选一（DATA_ARCHITECTURE§3.4已定），不能同时传 |
+| `update_project(project_id, status?, content?, serves?)` | 更新已有Project（追加进展/标记完成等） | 不能通过这个工具间接创建子Area（工具参数里根本没有这个选项），维持"Project不能包含子Area"的约束 |
+| `create_area(term, content, parent_area_id?, serves?)` | 新建Area | — |
+| `update_area(area_id, status?, content?, serves?)` | 更新已有Area | — |
+| `start_session(initiator, about_id?)` | 开始一个新Session，或重开一个已存在的（传已有`session_id`等价于重开） | — |
+| `update_session(session_id, about_id?, summary?)` | 更新Session的归属/滚动摘要 | — |
 
-**没有的工具，是刻意的**：没有"直接把一条Output/Area/Project标记为confirmed"这类工具开放给常规LLM调用——用户在UI上点确认按钮触发的是另一条独立的代码路径（不经过LLM），Profile的"确认后覆盖"同理（DATA_ARCHITECTURE§2.8已定），不是靠prompt里一句"记得要确认"来保证，是工具集本身就没给这个能力。
+**Resource（Material + Output六个kind）**
+
+| 工具 | 做什么 | 规则怎么被强制 |
+|---|---|---|
+| `save_material(neutral_description, derived_from)` | 存一份原始材料/灵感（3.1/3.3用） | — |
+| `propose_output(kind, content, origin?, serves?)` | 生成一条Output候选 | **永远落地成`status: draft`**，工具本身没有参数能让LLM直接产出`confirmed`状态 |
+| `auto_confirm_output(output_id)` | 外王侧"有把握可自主同化"时转正 | **只有外层代码在自主性边界判定"有把握"后才调用，不是LLM在对话里自己决定调用**；对`kind∈{motive,belief}`的记录直接拒绝执行 |
+
+**Profile与运行参数——分别是"确认后覆盖类"和第三种主张对象，都不是Output，需要独立的产出工具**
+
+| 工具 | 做什么 | 规则怎么被强制 |
+|---|---|---|
+| `propose_profile_update(content, based_on)` | 产出Profile候选新版本（§4.5） | 产出后走3.6确认（能看出哪部分变了），确认前不替换`.wai/profile.md`当前内容 |
+| `propose_parameter_change(target, change, rationale)` | 产出运行参数调整候选（§5.2 Tune） | 永远走确认（§5.1"没有例外"），没有自动生效路径 |
+
+**呈现——原来只有一种选择题，PRD实际需要三种，视觉/结构上要能区分**
+
+| 工具 | 用在哪 | 跟`present_choice`的区别 |
+|---|---|---|
+| `present_choice(question, options: [{label, rationale}])` | 3.6常规确认 | **修正**：`rationale`挂在每个选项上（DESIGN_INPUT"每个选项要能显示依据"要求的是逐项理由），不是一个笼统的整体理由；至少2个选项 |
+| `present_report(content, evidence)` | 3.8主动汇报发现 | 纯陈述，没有选项参数，不要求用户当场做选择 |
+| `present_comparison(item_a, item_b, resolutions: [{label, rationale}])` | 3.11矛盾协调 | 双方内容并排展示是这个工具的固有结构，不是`present_choice`换个皮 |
+
+**移交/协调**
+
+| 工具 | 做什么 |
+|---|---|
+| `escalate_to_human(reason)` | 触发请求人工接管（3.7） |
+| `flag_conflict(a, b, type)` | 触发矛盾协调（3.11），Debug/主动汇报发现判定为"真冲突"后才调用，不是发现任何差异就调用 |
+
+**两类不同的写入路径，容易混淆，需要明确分开**：以上都是**LLM可以主动调用的工具**（Agent推理过程中决定要不要用）。还有一类是**用户操作直接触发、完全不经过LLM的代码路径**——用户点确认按钮（把某条`draft`记录转成`confirmed`）、用户在3.10自省驱动里直接编辑一条记录（内部实现是新增一条`confirmed`记录+`evolved_from`指回旧的，跳过`draft`阶段）——这两个动作发生在UI层，**没有对应的LLM工具，也不需要**，因为PRD原文明确说这两种情况"主权最大不需再确认"，根本不该由LLM参与判断，写在这里是为了防止后续实现的人以为漏了工具而反过来给LLM开一个"帮用户确认"的口子。
 
 ### 2.4 主Agent与后台子Agent：共享同一份prompt基座，但不是一次调用包办一切
 
@@ -143,6 +188,8 @@
 ## 3. Event处理Runtime：同步调用链，不是真正的消息队列
 
 **"队列"是PRD里的比喻，不是字面意义的消息队列/pub-sub系统**——单进程本地应用不需要这类基础设施。实际运作是**同步的函数调用链**：写入一条Event到`events.jsonl`的动作，直接在同一个调用栈里触发"这条Event该不该启动下一步处理"的判断（比如A阶段产出新Event，直接函数调用进入下一个Cycle的P阶段），不需要轮询、不需要文件监听器。
+
+**`cycle_id`/`event_id`由Runtime分配，不是LLM自己生成**——LLM调用`record_event`工具时不需要（也不应该）自己编造这两个标识符：每次Runtime发起一轮新的P→D→C→A，在调用LLM之前就已经决定好这次用哪个`cycle_id`（新Cycle生成新的，延迟的C检查复用原Cycle的），LLM只管传`phase`/`content`/`detail`，标识符由`record_event`工具的实现自动填上，对LLM透明——这样LLM不需要维护"我现在在哪个Cycle里"这种状态，也避免了LLM生成的ID可能重复/格式错误的风险。
 
 **延迟C检查靠主动关联，不是被动订阅**——比如材料驱动的C检查要等材料被使用才触发，不需要设计一套反向订阅/回调机制：在"任务驱动的P阶段做检索命中并使用了某条材料"这个代码路径里，直接顺手触发"回去给那条材料的原始Cycle补一条C检查记录"，是主动关联而不是被动监听，实现上简单得多。
 
@@ -172,6 +219,7 @@ PRD反复出现"语义关联""检索是否有可直接复用的内容"，两个�
 
 ## 变更记录
 
+- 2026-07-22：**从数字分身自身运作视角review四份文档后的一轮修复，聚焦§2.3工具集完整性与两处遗漏说明**。①`§2.3`工具集从"只完整覆盖Output确认流程"扩展到覆盖PRD实际需要写入的全部六类对象，按操作对象重新分组：新增组织结构类（`create_project`/`update_project`/`create_area`/`update_area`/`start_session`/`update_session`）、Resource类补上`save_material`、Profile与运行参数类（`propose_profile_update`/`propose_parameter_change`）、呈现类从一种选择题扩展到三种（`present_choice`/`present_report`/`present_comparison`）；②`present_choice`的`rationale`从整体一条改为per-option（DESIGN_INPUT要求"每个选项要能显示依据"）；③`query_context`补上`ancestor_depth?`参数，明确表达"沿祖先链查多远"，呼应3.4默认检索范围规则；④新增区分"LLM可主动调用的工具"与"用户操作直接触发、不经过LLM的代码路径"（确认按钮、3.10直接编辑）的说明段落，防止后续实现误给LLM开确认口子；⑤`§2.1`红线2（心理治疗边界）补上边界案例锚点（日常情绪表达vs具体自伤指向、日常压力vs严重创伤披露、日常调整作息vs明确寻求诊断），加"边界案例宁可谨慎"原则；⑥`§3`补充`cycle_id`/`event_id`由Runtime分配、LLM不需要自己生成的说明；⑦修复本轮重写`§2.3`工具表时误删的`record_event`（此前只残留在prose引用和旧changelog条目里，实际工具定义丢失），补回"只读查询"类别（重命名为"只读查询与记录"）。**遗留事项**：`§2.1`"系统提示词结构"仍是上一轮"固定核心+按触发动态注入判断标准"的旧框架，跟后续skill-vs静态prompt讨论达成的"十个触发判据全部编译进固定核心，每次调用只动态组装场景数据"这个更新的方向不一致，尚未回写，留待下一轮处理。
 - 2026-07-21：**§1新增外部系统常驻监控，PRD"外部系统接管"从推迟状态被拉进当前范围（持续接入+自主运作）**。①用户确认需要通用执行能力（skill执行/connector/MCP）用于持续接入并自主运作外部系统，不只是按需调用；②这跟"不设计独立于App之外常驻的后台服务/daemon"原则冲突，解决方式是本地常驻——常驻范围限定为"App进程存活期间"，不是OS级、开机自启动、App彻底关闭也在跑的daemon，用户明确选择这条边界（App关闭就不跑了，下次打开补上），好处是不需要为了"App关闭也能处理"把外部系统内容交给云端服务，保住"数据本地优先"；③新增§1.1描述这条边界、Connector/MCP接入方式、两条硬性红线（尤其红线1"不可逆操作/面向第三方输出必须确认"）在这里从"先立规矩等以后用"变成真正要在工具层强制执行；④**遗留事项**：PRD.md §1.1/§6路线图"外部系统接管……属于后续独立阶段，本文档当前范围不做"这句表述连同阶段四的归类，需要同步更新以反映这次范围变更，本轮先在SYSTEM_ARCHITECTURE.md钉住系统架构侧的边界。
 - 2026-07-21：**新增2.4"主Agent与后台子Agent"，澄清"统一Agent"不等于"一次调用包办一切"**——2.1开头"统一Agent"这个说法容易被误读成整个系统只发起一次LLM调用，补充说明：统一的是身份/规则这份prompt基座，执行上要拆成主Agent（前台，处理用户能感知到的十个触发实时交互）+后台子Agent（外王提取§4.2、内圣提取§4.4、Profile合成§4.5、Debug/Tune§5.2，这几项PRD §1.3自主工作清单里真正需要语义判断的），思路对应Claude Code自己"主对话+Task子agent"的模式；子Agent产出走§3已有路径（候选走3.6、矛盾走3.11、模式走3.8）回到用户面前，不需要额外的多agent编排系统，调度就是§3 Event处理Runtime本来在做的事。
 - 2026-07-21：**§2三处"待细化"落地，新增2.1/2.2/2.3三个子节**。①系统提示词结构定为"固定核心（身份/自主性边界/两条红线/语气风格，PRD §1-2的直接转译）+动态任务上下文（当前触发的判断标准+场景数据+期望产出格式）"，不是十几份独立提示词；顺带发现Compile本身"机械化、规则驱动"（PRD §5.2已有此判据），不需要走LLM，改成纯代码校验，省调用成本；②上下文组装策略——历史对话最近完整保留+更早的用Session.summary代替，UMG/资源检索只注入命中内容不注入整个索引，Profile优先于原始UMG记录作为"结合已知内容收窄问题"的素材；③工具调用设计从"直接开放文件读写"改为"领域动作工具"（query_context/record_event/propose_output/present_choice/escalate_to_human/flag_conflict），把自主性边界、内圣确认、Output只能新增不能原地改这些规则做进工具实现本身（比如`propose_output`永远只能产出`status:draft`），不是只靠系统提示词"告诉"LLM遵守规则，更稳妥。
