@@ -149,15 +149,16 @@ resources/
 
 ```
 .wai/
-├── profile.md          # 摘要——综合L2-L4信息给出的"我是谁"叙述，见2.8
-├── self_facts.md       # 轻量自我事实（身份/年龄/职业），Profile合成的输入之一，不走完整确认仪式
-├── umg_index.md         # 索引——指向全树各处motive/belief原始记录实际位置的目录，UMG查询时先读这份索引，不用每次重新扫全树，见2.7
-└── events_index.jsonl   # 索引——指向全部Event实际物理位置的加速结构（session-scoped的在各自的sessions/<session_id>.events.jsonl，系统级的在根目录system_events.jsonl），见2.7/3.7/3.8
+├── profile.md           # 摘要——综合L2-L4信息给出的"我是谁"叙述，见2.8
+├── self_facts.md        # 轻量自我事实（身份/年龄/职业），Profile合成的输入之一，不走完整确认仪式
+├── umg_index.md          # 索引——指向全树各处motive/belief原始记录实际位置的目录，UMG查询时先读这份索引，不用每次重新扫全树，见2.7
+├── events_index.jsonl    # 索引——指向全部Event实际物理位置的加速结构（session-scoped的在各自的sessions/<session_id>.events.jsonl，系统级的在根目录system_events.jsonl），见2.7/3.7/3.8
+└── tune_overrides.md     # §5 Tune确认后产出的措辞偏好/判断阈值覆盖，只对这个用户生效，见SYSTEM_ARCHITECTURE §2.1
 ```
 
 **没有`sessions/`，也没有`resources/`**——任何原始内容（会话、候选记录）该在哪个具体Area/Project下面就在哪，不会因为"内容比较私密/关于自我"就被特殊搬进这个目录。原来设想的"无about_id会话默认落进`.wai`"是错的定位；正确的落点是一个真实存在、可以被浏览的Area，见2.6"情绪与反思"。`events_index.jsonl`不是例外——它跟`umg_index.md`一样只是指向原始位置的索引条目，不是原始内容本身。
 
-**为什么还要隐藏（dotfile约定）**：`profile.md`/`umg_index.md`/`events_index.jsonl`都是系统持续维护的衍生产物，不是用户直接创作或需要手动整理的内容，标记成隐藏是为了不干扰常规的Area浏览体验——用户依然可以通过Profile查看入口（2.10、设计输入包）访问这些内容，只是它们不出现在左栏"任务列表"这样的常规目录浏览里。
+**为什么还要隐藏（dotfile约定）**：`profile.md`/`umg_index.md`/`events_index.jsonl`/`tune_overrides.md`都是系统持续维护的衍生产物，不是用户直接创作或需要手动整理的内容，标记成隐藏是为了不干扰常规的Area浏览体验——用户依然可以通过Profile查看入口（2.10、设计输入包）访问这些内容，只是它们不出现在左栏"任务列表"这样的常规目录浏览里。
 
 ### 2.5 `inbox`——未认领材料的落点
 
@@ -260,8 +261,15 @@ Log {
   level              "info" | "warn" | "error"
   related_event_id?
   detail             运维层信息：LLM调用参数/耗时/成本/报错栈/重试次数等
+  llm_call?          仅LLM调用类的Log才有，事后复现/诊断一次具体判断用：
+                       prompt_core_version   这次用的固定核心是哪个编译版本（SYSTEM_ARCHITECTURE §2.1）
+                       tune_overrides_version 这次叠加的.wai/tune_overrides.md是哪个版本（同上，per-user delta）
+                       dynamic_context        这次实际组装的动态部分（场景标记+场景数据+期望产出格式）
+                       raw_response           LLM的原始返回（未经工具调用解析前）
 }
 ```
+
+**`llm_call?`是这个字段块新增的**——没有它，一次被用户指出"判断错了"的交互，事后没有任何办法复现：不知道当时用的是哪个版本的固定核心、这个用户当时的Tune调整层是什么内容、组装出的动态场景数据具体是什么、LLM原始返回是什么，只能靠猜。有了这份记录，才能把一次报告的问题变成"重放这次调用，对着这几个具体版本的输入去定位"，而不是永久停留在黑箱里。`related_event_id?`已经把这条Log跟对应的Event关联起来，`llm_call?`是在这基础上补足"这次LLM调用本身长什么样"这一层。
 
 ### 3.3 Session——一次可以反复打开的对话线程
 
@@ -329,7 +337,7 @@ Output {
   kind             "fact" | "insight" | "methodology" | "principle" | "motive" | "belief"
   status           "draft" | "confirmed" | "rejected" | "archived"
   origin?          "stated" | "inferred"——用户明说的，还是系统从反复出现的模式里推断出来的；belief几乎总是inferred，fact/motive两种都可能
-  confidence?      可信度，随使用被检验（PRD §4.2 C/A阶段"巩固可信度"机制的落点）
+  confidence?      净使用信号计数（正向使用次数−负向使用次数），不是归一化概率，随使用被检验（PRD §4.2 C/A阶段"巩固可信度"机制的落点）；具体计算/判断规则见SYSTEM_ARCHITECTURE §2.5
   term?            短名字，匹配/展示用——motive/belief需要，fact/insight/methodology/principle一般不用但字段通用
   content
   derived_from     [event_id / material_id]，来源，必须能一路追溯到原始层（§2.7）
@@ -342,7 +350,7 @@ Output {
 
 **是否用过哪个Output不需要在Project上另开字段维护**——PRD 3.4 D阶段"若用了已有方法，记一次使用"、3.10"应用到当前任务"，都在Event.detail里写一个约定字段`applied_output_id`，查询"这个Project用过哪些方法"就是`WHERE about_id=project_id AND detail.applied_output_id存在`，反过来按`applied_output_id`分组就是Output的使用计数——一条Event记录同时喂给两个需求。
 
-### 3.7 `.wai`四个文件：self_facts / Profile / UMG索引 / Event索引
+### 3.7 `.wai`五个文件：self_facts / Profile / UMG索引 / Event索引 / Tune调整层
 
 ```
 self_facts.md（.wai/self_facts.md）
@@ -363,6 +371,11 @@ Event索引（.wai/events_index.jsonl）
   `record_event`落盘时（不管落进哪个session的<session_id>.events.jsonl还是根目录system_events.jsonl）顺带追加一条
   查询/调度侧（SYSTEM_ARCHITECTURE §3 Event处理Runtime）跨Session做信号积累判断、Compile/Debug/Tune全库扫描时走这份索引，不用逐个打开每个Session的Event文件
   索引丢失/损坏时退化成全量遍历（走遍所有sessions/*.events.jsonl+system_events.jsonl）依然能得到正确结果——是加速结构，不是权威数据源，跟umg_index.md同一个设计原则；权威数据源永远是分散各处的原始Event文件本身
+
+Tune调整层（.wai/tune_overrides.md）
+  §5.2 Tune确认后产出的措辞偏好/判断阈值覆盖，只对这一个用户生效，不回写共享的固定编译prompt
+  拼装系统提示词时紧跟固定核心之后、动态场景数据之前追加，保持固定核心作为prompt缓存前缀不被打断，见SYSTEM_ARCHITECTURE §2.1
+  Tune"处理逻辑/算法"这类没法表达成prompt片段的调整不写在这里，走单独的改进信号记录，留给未来版本迭代，见SYSTEM_ARCHITECTURE §2.1
 ```
 
 ### 3.8 物理存储映射（新增，把讨论中定下的目录约定固化下来）
@@ -376,7 +389,8 @@ data/
 │   ├── profile.md
 │   ├── self_facts.md
 │   ├── umg_index.md
-│   └── events_index.jsonl
+│   ├── events_index.jsonl
+│   └── tune_overrides.md
 │
 ├── areas/                    # 可见、可递归嵌套的组织结构，见§2.1-2.3
 │   ├── 成事/                  # 默认骨架，对外，见§2.6
@@ -452,6 +466,7 @@ Cycle不是一个需要用户理解的概念，纯粹是Event.cycle_id/parent_cy
 
 ## 变更记录
 
+- 2026-07-22：**从实现和验证视角review落地3处，配合SYSTEM_ARCHITECTURE同轮修复**。①Output的`confidence?`字段补上具体语义——净使用信号计数（正向−负向），不是归一化概率，此前只说"随使用被检验"没有给出可实现的计算方式，具体机制见SYSTEM_ARCHITECTURE §2.5；②`§3.2` Log schema新增`llm_call?`字段（`prompt_core_version`/`tune_overrides_version`/`dynamic_context`/`raw_response`），让一次被质疑的判断事后能被复现/诊断，此前Log只记运维层信息（耗时/成本/报错），没有留存足以重放一次具体LLM调用的内容；③`.wai`新增第五个文件`tune_overrides.md`（§2.4/§3.7/§3.8同步更新）——§5 Tune确认后的措辞/阈值调整只对单个用户生效的物理落点，解决"固定核心构建时编译共享、Tune按用户运行时产出调整"这两者此前没有存储层落点的问题。
 - 2026-07-22：**收尾Session清除功能最后遗留的连带问题——提取循环Event可能残留被清除Session的原文**。用户确认方向："需要清理，但也会有日常的后台服务来消除这些不一致"——不需要清除动作本身做实时级联删除，走已有的PRD §5.2 Compile"批量兜底扫描"节奏即可。①§1.1原有的"悬空引用走Compile处理"拆成两类分别说明：`derived_from`悬空（Output独立不受影响，只摘指针）与`parent_cycle_id`悬空（携带这个字段的Event的`content`/`detail`经常直接摘引原始对话，必须连内容一起清空，不能只摘指针，否则清除没有真正达到目的）；②两类都维持"日常后台巡检消除，不是清除时同步级联"这条节奏，不新增机制。至此Session清除功能（存储分片+清除机制+残留内容清理）三个环节全部定稿。
 - 2026-07-22：**Event物理存储从单一全局文件改成按Session分片，敲定上一轮"用户视角"新增的Session清除功能该怎么落地**（架构师视角review的第7处，此前一直在讨论，本轮定稿）。①`sessions/`槽位内部改成flat文件对——每个Session是`<session_id>.md`+`<session_id>.events.jsonl`两个平铺文件，不开子文件夹（讨论过"要不要给Session开专属文件夹"，结论是不需要：跟`resources/{kind}/`/`materials/`的flat文件惯例一致，且Session是所有节点类型里数量增长最快的，开文件夹会把§3.8已经记录的"巨量小文件"预案提前恶化成"巨量小文件夹"）；②没有`session_id`的Event（Compile/Debug/Tune/外王内圣提取/Profile合成等自主工作产生的）不再挤进同一份全局文件，改名`system_events.jsonl`留在根目录，跟`logs.jsonl`同级同性质，不需要专门文件夹；③新增`.wai/events_index.jsonl`——跟`umg_index.md`同一个设计模式（加速索引、非权威数据源、丢失退化成全量遍历依然正确），供Runtime做跨Session的信号积累查询/Compile-Debug-Tune全库扫描用，不用逐个打开每个Session的Event文件；④§1.1清除机制的描述同步收紧——"清除Session"具体就是删除这两个sibling文件，不是删目录；⑤§3.8物理存储映射、§3.3/§3.7/§2.2相应位置同步更新。跟这轮定稿联动的SYSTEM_ARCHITECTURE.md（Runtime怎么用这份索引做调度、并发锁粒度、清除操作的具体实现）改动见该文档变更记录。
 - 2026-07-22：**从架构师视角review落地2处**（另有1处events.jsonl分片存储的具体设计仍在讨论，见SYSTEM_ARCHITECTURE变更记录对应条目）。①`§3`intro补充`schema_version`字段，为frontmatter节点和Event/Log的未来schema演化预留版本占位，当前恒为1，不设计完整迁移工具链，只是不让"以后一定会变"这件事在数据层面处于完全没占位的状态；②`§3.8`补充长期文件规模的预案——"每条Output/Material一个独立文件"用满几年可能在单个kind目录下积累数千上万文件，属于已知的文件系统性能痛点类别，现在不处理，先记一句"数据量大到阈值后按年月加子目录分片"的应对预案。
