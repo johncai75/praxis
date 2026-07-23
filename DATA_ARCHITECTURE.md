@@ -347,11 +347,14 @@ Output {
   content
   derived_from     [event_id / material_id]，来源，必须能一路追溯到原始层（§2.7）
   evolved_from?    如果是对旧记录的精化，指向旧记录
-  serves?          仅kind=motive有意义，指向追问链的下一环——可能是更深一层的motive（"为什么想要这个"往往要问好几轮才到底），也可能直接是链条终点的belief，不是只能指向belief
+  serves?          **kind=motive时结构上必须给值**——指向追问链的下一环，可能是更深一层的motive（"为什么想要这个"往往要问好几轮才到底），也可能直接是链条终点的belief；**不要求这个值一次就准**，可以是提取时的粗猜测，靠`serves_confidence?`表达猜得有多准、靠背景收敛过程逐步修正（见下、SYSTEM_ARCHITECTURE §4.2）。**kind=belief时必须为空**——belief是追问链终点，定义上不再指向更深处，这条连粗猜测都不该有
+  serves_confidence? 仅kind=motive且serves有值时有意义——**这条挂点猜得准不准的独立置信度，跟上面的`confidence`是两个维度**：`confidence`回答"这条记录本身有没有被使用验证过是真实存在的"，`serves_confidence`回答"我们确定它服务于这个具体目标吗"——一个动机可能已经被充分验证真实存在（`confidence`高），但它到底服务于哪个更深层的动机依然不确定（`serves_confidence`低），两者互不代表。初始值是提取时的粗猜测；背景收敛过程反复确认同一个目标就调高，改指别处就重置，机制见SYSTEM_ARCHITECTURE §4.2的`refine_provisional_links()`
 }
 ```
 
 **物理位置就是产生它的那个容器**（Area/Project自己的`resources/{kind}/`），跨容器复用靠§2.2的祖先链查询规则，不新增归属字段。"候选"不是独立类型，是`status: "draft"`时的别名。
+
+**"有没有边"和"边指得对不对"是两条不同性质的规则，不能用同一种严格程度要求**——`serves`字段本身的有无（motive必须有、belief必须没有）是**结构规则**：图要能被正确遍历（DAG不出现空悬节点），这条不容商量，但强制的对象是系统自己（提取时必须给出至少一个猜测，不是逼用户当场答对）；`serves`具体指向哪个目标对不对，是**语义估计**，天生不追求一次写对，靠`serves_confidence`和背景收敛过程慢慢逼近，全程不需要用户参与，除非收敛本身发现了值得汇报的模式。这条区分呼应§0"三种不同的保鲜期和修订规则"——结构正确性是"事件"那种不能含糊的东西，`serves`目标准确性是"内圣理解"那种"能改但要谨慎、也允许暂时不准"的东西。
 
 **是否用过哪个Output不需要在Project上另开字段维护**——PRD 3.4 D阶段"若用了已有方法，记一次使用"、3.10"应用到当前任务"，都在Event.detail里写一个约定字段`applied_output_id`，查询"这个Project用过哪些方法"就是`WHERE about_id=project_id AND detail.applied_output_id存在`，反过来按`applied_output_id`分组就是Output的使用计数——一条Event记录同时喂给两个需求。
 
@@ -372,9 +375,14 @@ Profile（.wai/profile.md）
 
   节点条目 {
     id, path, kind, status, confidence?, term?
-    serves_out: [target_id]       # 出边——这个节点serves谁（Project/Area→motive，motive→更深motive或belief）
+    serves_out: target_id?        # 出边——这个节点serves谁，单值不是列表（镜像源记录的serves?字段，
+                                  #   每个节点最多一条出边）；motive结构上必须有值，belief结构上必须为空
+    serves_confidence?            # 仅motive且serves_out有值时有意义——这条出边猜得准不准，独立于上面的confidence
+                                  #   （confidence回答"这条记录本身是否被验证真实存在"），初始是提取时的粗猜测，
+                                  #   经背景收敛（§4.2 refine_provisional_links）逐步调整
     serves_in:  [source_id]       # 入边——谁serves这个节点；反向边是联想查询的命脉（"哪些Project在服务这条
-                                  #   动机"全靠它，否则要扫全部_project.md），源码里没有这个字段，编译时反推生成
+                                  #   动机"全靠它，否则要扫全部_project.md），源码里没有这个字段，编译时反推生成，
+                                  #   天然是列表（多个节点可以serves同一个目标）
     evolved_from? / evolved_by?   # 版本链，双向（evolved_by同样是编译时反推的）
     derived_from: [evidence_id]   # 证据链（Event/Session/Material），Session清除的级联清理靠它定位受牵连节点
     tensions: [{peer_id, resolution}]  # 3.11裁决留痕——张力共存/合并/二选一的关系标注
@@ -498,8 +506,7 @@ Cycle不是一个需要用户理解的概念，纯粹是Event.cycle_id/parent_cy
 | ex-cort的inbox | `inbox/materials/`，未认领材料 |
 | "成事"/"修心" | 默认领域骨架的两个顶层Area，对应外王/内圣但用日常措辞命名，见§2.6 |
 
-## 变更记录
-
+- 2026-07-23：**"有没有边"和"边指得对不对"拆成结构规则和语义估计两条独立规则，`serves_confidence`新字段承载后者，回应"不希望频繁打断用户，意图网络该在背景逐步逼近"这条方向**。①Output schema订正：`serves`字段对`kind=motive`结构上必须给值（但允许低置信度粗猜测，不追问用户），对`kind=belief`结构上必须为空——此前"必须提议挂点或声明新根"这个规则里的"声明新根"选项被撤销，因为PRD §4.3的motive判据本身就要求"还能往下问"，一个真正没有更深处的候选该被分类为belief而不是"声明为新根的motive"，不需要第三种状态；②新增`serves_confidence?`字段，专门表达"这条边猜得准不准"，跟已有的`confidence`（这条记录本身有没有被使用验证）是两个独立维度，不复用同一个字段；③`intent_graph.jsonl`节点schema订正`serves_out`为单值不是列表（镜像源记录`serves?`字段本来就是单值，此前的列表写法是我自己没核对源schema就类比`serves_in`加上的，属于我自己的错误）；④新增一段说明呼应§0"三种保鲜期"框架——结构正确性属于"事件"那种不容含糊的东西，`serves`目标准确性属于"内圣理解"那种"能改但要谨慎、也允许暂时不准"的东西，两者不该用同一种严格程度要求。运行时的收敛机制（`refine_provisional_links`）见SYSTEM_ARCHITECTURE §4.2，提取/对话结束时的顺带修正见PRD §4.4。
 - 2026-07-23：**新增`.wai/semantic_cache.jsonl`，配合SYSTEM_ARCHITECTURE意图网络引擎补LLM接口（语义层）**。合并判断、冲突检测需要LLM参与，不是纯结构操作；判断结果按`(id_a, id_b, source_hash_a, source_hash_b)`缓存，两边源码指纹都没变就不重新调用LLM——Debug周期性重扫尤其受益，避免每轮全额重付判断成本。明确这份缓存是衍生数据（可删除重生成），但重生成要实际付LLM调用成本，跟`intent_graph.jsonl`结构层"重编译免费"的性质不同，如实区分不能混为一谈。`.wai`同步更新为六个文件，§3.8物理存储映射同步补目录项。
 - 2026-07-23：**意图网络升级为一等数据结构，`umg_index.md`退役，改名换格式为`intent_graph.jsonl`——类比代码编译**。起因是用户指出"基于意图的检索、提取、合并、debug是整个设计的核心，但没有完全设计好"，诊断确认：serves链构成的意图图谱此前"存了但没在用"——检索只走物理祖先链、提取的"与已有内容比对"机制悬空、合并只有出路没有候选发现入口、Debug字面上是O(n²)全库比对，且旧索引条目`{output_id, path, kind, status, confidence}`没有任何边，连已定义的Focus链传导实际都要逐个开文件才能跑。本轮落地：①索引条目升级为带双向边的图节点（`serves_out`/`serves_in`/`evolved_from`/`evolved_by`/`derived_from`证据链/`tensions`裁决留痕/`source_hash`），`serves_in`反向边编译时反推生成，是"哪些Project服务这条动机"类联想查询的命脉；②节点范围=全部motive/belief+有serves边的Project/Area锚点，外王四kind第一版不做全量节点；③明确编译类比——原始记录是源代码（唯一权威），`intent_graph.jsonl`是编译产物（被重度依赖但永远可全量重编译再生），"索引非权威"原则不变，角色从可有可无的缓存升级为必须存在的编译产物；④两种编译模式：增量编译挂在§2.3领域动作工具的实现里（所有写入过工具这个瓶颈口，天然不漏），全量重编译作为恢复路径，"增量≡全量"是核心不变量；⑤新增"意图邻域"一等查询概念（沿双向边k跳可达集合），检索/提取比对/Debug分簇/Focus传导四类操作共用同一定义；⑥§2.9 Focus补充链传导直接跑图（旧设计实际跑不快，顺带修复）。引擎组件（独立开发验证）见SYSTEM_ARCHITECTURE §4.2，配套的PRD机制修订见PRD变更记录。
 - 2026-07-22：**§2.6补充说明，配合DESIGN_INPUT左栏拆成"成事/修心"两个Tab**——明确默认Area"成事/修心"（数据组织结构里的具体节点，可改名可拍平）跟左栏"成事/修心"两个Tab（UI导航层面的划分）是两回事：Tab归属靠内容种类（Project/外王kind、情绪驱动/内圣kind），不靠"挂在哪个Area底下"，这样用户重组Area结构时Tab划分不会跟着散架。不涉及schema变动，纯粹是防止两套同名概念被读者混为一谈。
