@@ -152,13 +152,14 @@ resources/
 ├── profile.md           # 摘要——综合L2-L4信息给出的"我是谁"叙述，见2.8
 ├── self_facts.md        # 轻量自我事实（身份/年龄/职业），Profile合成的输入之一，不走完整确认仪式
 ├── intent_graph.jsonl    # 意图网络的编译产物——motive/belief节点+Project/Area锚点+全部双向边，见2.7/§3.7（原umg_index.md，本轮升级改名）
+├── semantic_cache.jsonl  # 意图网络引擎语义层的判断缓存（合并/冲突判断结果，按source_hash对做钥匙），见§3.7
 ├── events_index.jsonl    # 索引——指向全部Event实际物理位置的加速结构（session-scoped的在各自的sessions/<session_id>.events.jsonl，系统级的在根目录system_events.jsonl），见2.7/3.7/3.8
 └── tune_overrides.md     # §5 Tune确认后产出的措辞偏好/判断阈值覆盖，只对这个用户生效，见SYSTEM_ARCHITECTURE §2.1
 ```
 
 **没有`sessions/`，也没有`resources/`**——任何原始内容（会话、候选记录）该在哪个具体Area/Project下面就在哪，不会因为"内容比较私密/关于自我"就被特殊搬进这个目录。原来设想的"无about_id会话默认落进`.wai`"是错的定位；正确的落点是一个真实存在、可以被浏览的Area，见2.6"情绪与反思"。`intent_graph.jsonl`/`events_index.jsonl`不是例外——它们是从原始记录**编译**出来的衍生产物，不是原始内容本身。
 
-**为什么还要隐藏（dotfile约定）**：`profile.md`/`intent_graph.jsonl`/`events_index.jsonl`/`tune_overrides.md`都是系统持续维护的衍生产物，不是用户直接创作或需要手动整理的内容，标记成隐藏是为了不干扰常规的Area浏览体验——用户依然可以通过Profile查看入口（2.10、设计输入包）访问这些内容，只是它们不出现在左栏"任务列表"这样的常规目录浏览里。
+**为什么还要隐藏（dotfile约定）**：`profile.md`/`intent_graph.jsonl`/`semantic_cache.jsonl`/`events_index.jsonl`/`tune_overrides.md`都是系统持续维护的衍生产物，不是用户直接创作或需要手动整理的内容，标记成隐藏是为了不干扰常规的Area浏览体验——用户依然可以通过Profile查看入口（2.10、设计输入包）访问这些内容，只是它们不出现在左栏"任务列表"这样的常规目录浏览里。
 
 ### 2.5 `inbox`——未认领材料的落点
 
@@ -354,7 +355,7 @@ Output {
 
 **是否用过哪个Output不需要在Project上另开字段维护**——PRD 3.4 D阶段"若用了已有方法，记一次使用"、3.10"应用到当前任务"，都在Event.detail里写一个约定字段`applied_output_id`，查询"这个Project用过哪些方法"就是`WHERE about_id=project_id AND detail.applied_output_id存在`，反过来按`applied_output_id`分组就是Output的使用计数——一条Event记录同时喂给两个需求。
 
-### 3.7 `.wai`五个文件：self_facts / Profile / 意图网络 / Event索引 / Tune调整层
+### 3.7 `.wai`六个文件：self_facts / Profile / 意图网络 / 语义判断缓存 / Event索引 / Tune调整层
 
 ```
 self_facts.md（.wai/self_facts.md）
@@ -389,6 +390,12 @@ Profile（.wai/profile.md）
     （SYSTEM_ARCHITECTURE §4.2的property测试专门验证这条）
   权威数据源永远是分散各处的原始记录（源代码），intent_graph.jsonl是编译产物——被重度依赖，但可再生
 
+语义判断缓存（.wai/semantic_cache.jsonl）
+  意图网络引擎语义层（SYSTEM_ARCHITECTURE §4.2）的判断结果缓存，每行一条：
+  {id_a, id_b, source_hash_a, source_hash_b, judgment("duplicate"|"conflict"|"unrelated"), judged_at}
+  两个节点的源码指纹都没变就不重判，变了才重新经LLM判断——Debug周期性重扫时避免每轮全额重付判断成本
+  衍生数据，可删除重生成，但重生成要付LLM调用成本（跟intent_graph"重编译免费"不同，如实区分）
+
 Event索引（.wai/events_index.jsonl）
   指向全部Event实际物理位置的索引条目：{event_id, session_id?, path, cycle_id, phase, trigger_type, ts}
   `record_event`落盘时（不管落进哪个session的<session_id>.events.jsonl还是根目录system_events.jsonl）顺带追加一条
@@ -414,6 +421,7 @@ data/
 │   ├── profile.md
 │   ├── self_facts.md
 │   ├── intent_graph.jsonl
+│   ├── semantic_cache.jsonl
 │   ├── events_index.jsonl
 │   └── tune_overrides.md
 │
@@ -492,6 +500,7 @@ Cycle不是一个需要用户理解的概念，纯粹是Event.cycle_id/parent_cy
 
 ## 变更记录
 
+- 2026-07-23：**新增`.wai/semantic_cache.jsonl`，配合SYSTEM_ARCHITECTURE意图网络引擎补LLM接口（语义层）**。合并判断、冲突检测需要LLM参与，不是纯结构操作；判断结果按`(id_a, id_b, source_hash_a, source_hash_b)`缓存，两边源码指纹都没变就不重新调用LLM——Debug周期性重扫尤其受益，避免每轮全额重付判断成本。明确这份缓存是衍生数据（可删除重生成），但重生成要实际付LLM调用成本，跟`intent_graph.jsonl`结构层"重编译免费"的性质不同，如实区分不能混为一谈。`.wai`同步更新为六个文件，§3.8物理存储映射同步补目录项。
 - 2026-07-23：**意图网络升级为一等数据结构，`umg_index.md`退役，改名换格式为`intent_graph.jsonl`——类比代码编译**。起因是用户指出"基于意图的检索、提取、合并、debug是整个设计的核心，但没有完全设计好"，诊断确认：serves链构成的意图图谱此前"存了但没在用"——检索只走物理祖先链、提取的"与已有内容比对"机制悬空、合并只有出路没有候选发现入口、Debug字面上是O(n²)全库比对，且旧索引条目`{output_id, path, kind, status, confidence}`没有任何边，连已定义的Focus链传导实际都要逐个开文件才能跑。本轮落地：①索引条目升级为带双向边的图节点（`serves_out`/`serves_in`/`evolved_from`/`evolved_by`/`derived_from`证据链/`tensions`裁决留痕/`source_hash`），`serves_in`反向边编译时反推生成，是"哪些Project服务这条动机"类联想查询的命脉；②节点范围=全部motive/belief+有serves边的Project/Area锚点，外王四kind第一版不做全量节点；③明确编译类比——原始记录是源代码（唯一权威），`intent_graph.jsonl`是编译产物（被重度依赖但永远可全量重编译再生），"索引非权威"原则不变，角色从可有可无的缓存升级为必须存在的编译产物；④两种编译模式：增量编译挂在§2.3领域动作工具的实现里（所有写入过工具这个瓶颈口，天然不漏），全量重编译作为恢复路径，"增量≡全量"是核心不变量；⑤新增"意图邻域"一等查询概念（沿双向边k跳可达集合），检索/提取比对/Debug分簇/Focus传导四类操作共用同一定义；⑥§2.9 Focus补充链传导直接跑图（旧设计实际跑不快，顺带修复）。引擎组件（独立开发验证）见SYSTEM_ARCHITECTURE §4.2，配套的PRD机制修订见PRD变更记录。
 - 2026-07-22：**§2.6补充说明，配合DESIGN_INPUT左栏拆成"成事/修心"两个Tab**——明确默认Area"成事/修心"（数据组织结构里的具体节点，可改名可拍平）跟左栏"成事/修心"两个Tab（UI导航层面的划分）是两回事：Tab归属靠内容种类（Project/外王kind、情绪驱动/内圣kind），不靠"挂在哪个Area底下"，这样用户重组Area结构时Tab划分不会跟着散架。不涉及schema变动，纯粹是防止两套同名概念被读者混为一谈。
 - 2026-07-22：**从实现和验证视角review落地3处，配合SYSTEM_ARCHITECTURE同轮修复**。①Output的`confidence?`字段补上具体语义——净使用信号计数（正向−负向），不是归一化概率，此前只说"随使用被检验"没有给出可实现的计算方式，具体机制见SYSTEM_ARCHITECTURE §2.5；②`§3.2` Log schema新增`llm_call?`字段（`prompt_core_version`/`tune_overrides_version`/`dynamic_context`/`raw_response`），让一次被质疑的判断事后能被复现/诊断，此前Log只记运维层信息（耗时/成本/报错），没有留存足以重放一次具体LLM调用的内容；③`.wai`新增第五个文件`tune_overrides.md`（§2.4/§3.7/§3.8同步更新）——§5 Tune确认后的措辞/阈值调整只对单个用户生效的物理落点，解决"固定核心构建时编译共享、Tune按用户运行时产出调整"这两者此前没有存储层落点的问题。
