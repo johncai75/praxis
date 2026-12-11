@@ -60,7 +60,7 @@ button:active{transform:scale(.97)}
 
 <section class="screen" id="s0">
  <div class="wrap">
-  <h1>房间扫描原型 <span style="font-size:16px;color:var(--yel)">第 11 版</span></h1>
+  <h1>房间扫描原型 <span style="font-size:16px;color:var(--yel)">第 12 版</span></h1>
   <p class="sub">先快速扫一圈涂满黄点，再对着黄点停一下自动拍照补成绿点。右上角的网格球显示进度。</p>
   <ol>
    <li><b>第一步 扫描</b>：镜头朝房间中间，快速扫一圈，把网格球涂满<b>黄点</b>。站着转也行。中途偶尔停住的瞬间，页面也会顺手拍一张清楚的，那片直接变绿。</li>
@@ -126,7 +126,7 @@ button:active{transform:scale(.97)}
   <p class="sub" id="sum"></p>
   <div class="stat" id="stats"></div>
   <div class="row" id="saves"></div>
-  <p class="small" style="margin-top:14px">照片包最重要；扫描视频和转向记录也一起发给我。</p>
+  <p class="small" style="margin-top:14px" id="saveNote">优先用“分享”：分享到 Claude 直接发给我，或者选“保存到文件管理”。“下载”在有的浏览器里不起作用。<b>都保存好之前，别关这个页面</b>，关了照片就没了。</p>
   <div class="row" style="margin-top:10px"><button class="sec" id="again">再录一段</button></div>
  </div>
 </section>
@@ -148,6 +148,7 @@ const W_ALL=cells.reduce((s,c)=>s+c.w,0);
 let R=null, src='', rec=null, segs=[], pending=0, bytes=0, t0=0, running=false, stream=null, mime='';
 let R0warn=0, lastMT=0, accLp=0, STEP_THR=.45;
 let log={orient:[],motion:[],frames:[],hints:[]}, steps=0, epoch=0, lastStepT=0, accEma=9.8, accHi=false;
+let unsaved=false;addEventListener('beforeunload',e=>{if(unsaved){e.preventDefault();e.returnValue='';}});
 let phase='scan', shots=[], lastShot=0, steadySince=0, phT=0, shotBusy=false;
 let rateHist=[], yawHist=[], lastHint=0, lastSay='', fastSince=0, lastSharp=0, blurSince=0, lenses=[];
 
@@ -320,7 +321,7 @@ async function setFocus(tr,pt){
 async function listLenses(){
  try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
   let back=ds.filter(d=>/back|rear|environment|后/i.test(d.label));if(!back.length)back=ds;
-  lenses=back;$('lensinfo').textContent='第11版 · 摄像头 '+ds.length+' 个，后置 '+back.length+' 个';$('lens').hidden=lenses.length<2||running;}catch(e){}
+  lenses=back;$('lensinfo').textContent='第12版 · 摄像头 '+ds.length+' 个，后置 '+back.length+' 个';$('lens').hidden=lenses.length<2||running;}catch(e){}
 }
 async function pickLens(){
  if(running||lenses.length<2)return;
@@ -390,9 +391,18 @@ function finish(){
  renderSaves(files);
 }
 function renderSaves(files){
- const box=$('saves');box.innerHTML='';
- for(const f of files){const a=document.createElement('a');a.className='btn';a.href=URL.createObjectURL(f);a.download=f.name;a.textContent='保存'+(f.name.endsWith('.json')?'转向记录':f.name.endsWith('.zip')?'照片包':'扫描视频')+'（'+(f.size/1048576).toFixed(1)+' MB）';box.appendChild(a);}
- if(navigator.canShare&&navigator.canShare({files})){const s=document.createElement('button');s.className='sec';s.textContent='一起分享…';s.onclick=()=>navigator.share({files}).catch(()=>{});box.appendChild(s);}
+ const box=$('saves');box.innerHTML='';const lab=n=>n.endsWith('.json')?'转向记录':n.endsWith('.zip')?'照片包':'扫描视频';
+ const add=(txt,cls,fn)=>{const b=document.createElement('button');b.className=cls;b.textContent=txt;b.onclick=fn;box.appendChild(b);return b;};
+ const can=fs=>{try{return !!(navigator.canShare&&navigator.canShare({files:fs}));}catch(e){return false;}};
+ const share=async(fs,b)=>{try{await navigator.share({files:fs});b.textContent='✓ '+b.textContent.replace(/^✓ /,'');}catch(e){if(e&&e.name!=='AbortError')$('saveNote').textContent='分享没成功：'+(e.message||e.name);}};
+ // 1) 分享（最稳）：照片以图片形式分批，其余逐个
+ if(shots.length){const imgs=shots.map(s=>new File([s.blob],s.file,{type:'image/jpeg'}));
+  if(can(imgs.slice(0,1)))for(let i=0;i<imgs.length;i+=20){const part=imgs.slice(i,i+20),b=add('分享照片 '+(i+1)+'–'+(i+part.length),'',()=>share(part,b));}}
+ for(const f of files){if(f.name.endsWith('.zip'))continue;const g=f.name.endsWith('.json')?new File([f],f.name,{type:'text/plain'}):f;
+  if(can([g])){const b=add('分享'+lab(f.name)+'（'+(f.size/1048576).toFixed(1)+' MB）','sec',()=>share([g],b));}}
+ // 2) 下载（有的浏览器不支持）
+ for(const f of files){const a=document.createElement('a');a.className='btn sec';a.href=URL.createObjectURL(f);a.download=f.name;a.textContent='下载'+lab(f.name)+'（'+(f.size/1048576).toFixed(1)+' MB）';box.appendChild(a);}
+ unsaved=true;
 }
 // 不压缩的 zip（照片本身已压缩）
 const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
@@ -409,7 +419,7 @@ async function zipStore(list){
 }
 function alertBox(m){$('hint').textContent=m;$('s0').querySelector('.sub').textContent=m;}
 
-$('go').onclick=start;$('stop').onclick=stop;$('rec').onclick=record;$('ph').onclick=toPhoto;$('shot').onclick=()=>shoot(true);$('again').onclick=()=>{$('s2').hidden=true;$('s0').hidden=false;};
+$('go').onclick=start;$('stop').onclick=stop;$('rec').onclick=record;$('ph').onclick=toPhoto;$('shot').onclick=()=>shoot(true);$('again').onclick=()=>{unsaved=false;$('s2').hidden=true;$('s0').hidden=false;};
 $('demoBtn').onclick=e=>{e.preventDefault();location.hash='demo';start();};
 $('sysCam').onchange=e=>{const f=e.target.files[0];if(!f)return;const mb=f.size/1048576,fb=$('fb');fb.textContent='录好了，'+mb.toFixed(1)+' MB'+(mb>30?'，超过 30 MB，下次分两段录。':'。')+' 保存后发给我：';
  const a=document.createElement('a');a.className='btn';a.style.marginTop='8px';a.href=URL.createObjectURL(f);const d=new Date(),p=n=>String(n).padStart(2,'0');a.download='scan_sys_'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes())+(f.name.match(/\.\w+$/)||['.mp4'])[0];a.textContent='保存视频';fb.appendChild(document.createElement('br'));fb.appendChild(a);};
