@@ -38,6 +38,7 @@ button:active{transform:scale(.97)}
 #hint.warn{background:rgba(255,106,77,.9);color:#fff}
 #bot{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:12px;padding:0 16px max(16px,env(safe-area-inset-bottom));pointer-events:auto}
 #stop{background:var(--red);color:#fff}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}
 .thumbs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 16px}
 .thumbs button{padding:0;flex-direction:column;align-items:stretch;border-radius:10px;background:#141a17;color:var(--ink);font:14px system-ui;overflow:hidden;border:1px solid #2e3833}
 .thumbs canvas{width:100%;display:block;background:#000}
@@ -59,15 +60,13 @@ button:active{transform:scale(.97)}
 
 <section class="screen" id="s0">
  <div class="wrap">
-  <h1>房间扫描原型 <span style="font-size:16px;color:var(--yel)">第 9 版</span></h1>
-  <p class="sub">录一段 5 分钟以内的视频，同时记下手机转向。右上角的网格球会随着你拍到的方向一格格变色。</p>
+  <h1>房间扫描原型 <span style="font-size:16px;color:var(--yel)">第 10 版</span></h1>
+  <p class="sub">先快速扫一圈涂满黄点，再对着黄点停一下自动拍照补成绿点。右上角的网格球显示进度。</p>
   <ol>
-   <li>手机<b>横过来</b>，镜头朝向房间中间。</li>
-   <li><b>边走边拍</b>，沿墙绕一整圈，别站在原地转。</li>
-   <li>每面墙从对面拍一次；走到桌子旁低头扫过桌面。</li>
-   <li><b>走两步，停一下，再慢慢扫</b>。转得太快时网格球不涂色。</li>
-   <li>球上灰色的地方还没拍到；黄色拍到一次；绿色是走动后又拍到了。</li>
-   <li>打开相机后，屏幕上黑边里面的就是会录下来的范围。太近的话把缩放拉到最小，或者点“选镜头”换广角（浏览器给了才有）；糊的话点一下画面对焦。满意了再开始录。</li>
+   <li><b>第一步 扫描</b>：镜头朝房间中间，快速扫一圈，把网格球涂满<b>黄点</b>。站着转也行。</li>
+   <li><b>第二步 补拍</b>：点“开始补拍”，对准黄点<b>停住</b>，页面会自动拍一张清楚的照片，那片变成<b>绿点</b>。</li>
+   <li>补拍时多换几个位置：墙角、墙中间、桌子旁。同一个位置拍够了会提示你换地方。</li>
+         <li>打开相机后，屏幕上黑边里面的就是会录下来的范围。太近的话把缩放拉到最小，或者点“选镜头”换广角（浏览器给了才有）；糊的话点一下画面对焦。满意了再开始录。</li>
   </ol>
   <div class="chk" id="chk"></div>
   <label for="fmt">格式</label>
@@ -102,12 +101,13 @@ button:active{transform:scale(.97)}
   <div id="ballbox">
    <canvas id="ball" width="300" height="300"></canvas>
    <canvas id="strip" width="300" height="68"></canvas>
-   <div class="legend"><span class="sw" style="background:var(--grey)"></span>未拍<span class="sw" style="background:var(--yel)"></span>一次<span class="sw" style="background:var(--grn)"></span>两处</div>
+   <div class="legend"><span class="sw" style="background:var(--grey)"></span>未扫<span class="sw" style="background:var(--yel)"></span>扫过<span class="sw" style="background:var(--grn)"></span>有照片</div>
    <div class="pill" style="background:none;padding:2px 0 0"><span id="pc">0%</span> · <span id="pc2">0%</span></div>
   </div>
  </div>
  <div id="hint">朝房间中间，开始慢慢走</div>
- <div id="bot"><button class="sec" id="lens" hidden>选镜头</button><button id="rec">开始录制</button><button id="stop" hidden>停止</button></div>
+ <div id="bot"><button class="sec" id="lens" hidden>选镜头</button><button id="rec">开始扫描</button><button id="ph" hidden>开始补拍</button><button class="sec" id="shot" hidden>拍</button><button id="stop" hidden>完成</button></div>
+ <div id="flash"></div>
  <div id="ring" hidden></div>
 </div>
 
@@ -122,11 +122,11 @@ button:active{transform:scale(.97)}
 
 <section class="screen" id="s2" hidden>
  <div class="wrap">
-  <h1>录好了</h1>
+  <h1>拍好了</h1>
   <p class="sub" id="sum"></p>
   <div class="stat" id="stats"></div>
   <div class="row" id="saves"></div>
-  <p class="small" style="margin-top:14px">两个文件都要：视频是画面，另一个是转向记录（时间戳对得上视频）。保存后把两个一起发给我就行。</p>
+  <p class="small" style="margin-top:14px">照片包最重要；扫描视频和转向记录也一起发给我。</p>
   <div class="row" style="margin-top:10px"><button class="sec" id="again">再录一段</button></div>
  </div>
 </section>
@@ -148,6 +148,7 @@ const W_ALL=cells.reduce((s,c)=>s+c.w,0);
 let R=null, src='', rec=null, segs=[], pending=0, bytes=0, t0=0, running=false, stream=null, mime='';
 let R0warn=0, lastMT=0, accLp=0, STEP_THR=.45;
 let log={orient:[],motion:[],frames:[],hints:[]}, steps=0, epoch=0, lastStepT=0, accEma=9.8, accHi=false;
+let phase='scan', shots=[], lastShot=0, steadySince=0, phT=0, shotBusy=false;
 let rateHist=[], yawHist=[], lastHint=0, lastSay='', fastSince=0, lastSharp=0, blurSince=0, lenses=[];
 
 // ---- 姿态 → 旋转矩阵（设备坐标 → 地面坐标：x 东 y 北 z 上）----
@@ -180,24 +181,39 @@ function frame(){
  if(demo()&&running){const k=now()/1000;R=fromEuler((-k*7)%360,88+22*Math.sin(k*.9),0);if(Math.floor(k*1.7)>steps){steps++;if(steps%3===0)epoch++;}rateHist.push([t,Math.abs(22*.9*Math.cos(k*.9))+7]);}
  rateHist=rateHist.filter(x=>t-x[0]<400);const rate=rateHist.length?rateHist.reduce((s,x)=>s+x[1],0)/rateHist.length:0;
  if(R&&running){const f=col(R,2).map(v=>-v),dy=col(R,1),dx=col(R,0);
-  if(rate<40)for(const c of cells){const z=dot(c.v,f);if(z<=.2)continue;
-   if(Math.abs(Math.atan2(dot(c.v,dy),z))<HALF_LONG&&Math.abs(Math.atan2(dot(c.v,dx),z))<HALF_SHORT){if(c.e0<0)c.e0=epoch;c.e1=epoch;}}
+  const vis=inView(f,dx,dy,1);
+  if(rate<60)for(const c of vis){if(c.e0<0)c.e0=epoch;c.e1=epoch;}
+  if(phase==='photo'){if(rate<12){steadySince=steadySince||t;}else steadySince=0;
+   const need=inView(f,dx,dy,.8).filter(c=>!c.ph).length;
+   if(steadySince&&t-steadySince>350&&t-lastShot>800&&need>=3&&!shotBusy)shoot(false);}
   yawHist.push([t,Math.atan2(f[0],f[1]),steps]);yawHist=yawHist.filter(x=>t-x[0]<5000);
   hints(t,rate,f);}
  if(stream&&t-lastSharp>250&&$('pv').readyState>=2){lastSharp=t;sampleSharp();}
  draw();
- if(running){const el=now();$('tm').textContent=fmt(el);$('sz').textContent=(bytes?(bytes/1048576).toFixed(1)+' MB':(el>8000?'录完才知道大小':'0 MB'))+' · '+steps+' 步';if(el>20000&&steps<3&&!R0warn){R0warn=1;$('hint').textContent='没检测到走路，绿点出不来；边走边拍';$('hint').className='warn';$('hint').style.opacity=1;lastHint=performance.now();}if(el>=MAXMS)stop();}else if(stream)$('tm').textContent='预览';
+ if(running){const el=now();$('tm').textContent=fmt(el);$('sz').textContent=(bytes?(bytes/1048576).toFixed(1)+' MB':(el>8000?'录完才知道大小':'0 MB'))+' · '+steps+' 步';if(phase==='photo'&&now()-phT>30000&&steps<3&&!R0warn){R0warn=1;$('hint').textContent='一直站在一个地方，照片拼不出立体，换几个位置拍';$('hint').className='warn';$('hint').style.opacity=1;lastHint=performance.now();}if(el>=MAXMS)stop();}else if(stream)$('tm').textContent='预览';
  requestAnimationFrame(frame);
 }
 const fmt=ms=>Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0');
-function cov(){let a=0,b=0;for(const c of cells){if(c.e0>=0)a+=c.w;if(c.e0>=0&&c.e1-c.e0>=1)b+=c.w;}return[a/W_ALL,b/W_ALL];}
+function cov(){let a=0,b=0;for(const c of cells){if(c.e0>=0)a+=c.w;if(c.ph)b+=c.w;}return[a/W_ALL,b/W_ALL];}
+function inView(f,dx,dy,k){const out=[];for(const c of cells){const z=dot(c.v,f);if(z<=.2)continue;
+ if(Math.abs(Math.atan2(dot(c.v,dy),z))<HALF_LONG*k&&Math.abs(Math.atan2(dot(c.v,dx),z))<HALF_SHORT*k)out.push(c);}return out;}
+const shotCv=document.createElement('canvas');
+function shoot(manual){
+ const v=$('pv'),vw=v.videoWidth,vh=v.videoHeight;if(!vw||!R)return;shotBusy=true;lastShot=performance.now();
+ shotCv.width=vw;shotCv.height=vh;shotCv.getContext('2d').drawImage(v,0,0,vw,vh);
+ const Rm=R.map(r=>r.map(x=>+x.toFixed(5))),f=col(R,2).map(x=>-x),meta={file:'p_'+String(shots.length+1).padStart(3,'0')+'.jpg',t_ms:Math.round(now()),R:Rm,steps,sharp:Math.round(sharpNow),manual};
+ for(const c of inView(f,col(R,0),col(R,1),.8)){c.ph++;if(c.e0<0)c.e0=epoch;}
+ const fl=$('flash');fl.style.transition='none';fl.style.opacity=.6;requestAnimationFrame(()=>{fl.style.transition='opacity .25s';fl.style.opacity=0;});
+ try{navigator.vibrate&&navigator.vibrate(25);}catch(e){}
+ shotCv.toBlob(b=>{shotBusy=false;if(b){meta.blob=b;meta.kb=Math.round(b.size/1024);shots.push(meta);}},'image/jpeg',.9);
+}
 
 function screenAxes(){const th=((screen.orientation&&screen.orientation.angle)||window.orientation||0)*D2R;
  // 屏幕右、屏幕上在设备坐标里的方向
  return {r:[Math.cos(th),-Math.sin(th),0],u:[Math.sin(th),Math.cos(th),0]};}
 
 const CG='#59625d',CY='#f2c230',CN='#34d27b';
-function colorOf(c){return c.e0<0?CG:(c.e1-c.e0>=1?CN:CY);}
+function colorOf(c){return c.ph?CN:(c.e0<0?CG:CY);}
 function draw(){
  const cv=$('ball'),x=cv.getContext('2d'),W=cv.width,H=cv.height,rad=W/2-6;x.clearRect(0,0,W,H);
  x.fillStyle='#161d19';x.beginPath();x.arc(W/2,H/2,rad,0,7);x.fill();
@@ -214,24 +230,34 @@ function draw(){
  for(const c of cells){const n=Math.max(6,Math.round(24*Math.cos(c.lat))),cw=SW/n,row=Math.round((c.lat/D2R+75-7.5)/15);
   y.fillStyle=colorOf(c);y.fillRect(c.az/(2*Math.PI)*SW-cw/2+.5,SH-(row+1)*SH/10+.5,cw-1,SH/10-1);}
  if(R){const f=col(R,2).map(v=>-v);let az=Math.atan2(f[0],f[1]);if(az<0)az+=2*Math.PI;y.strokeStyle='#fff';y.lineWidth=2;y.beginPath();y.moveTo(az/(2*Math.PI)*SW,0);y.lineTo(az/(2*Math.PI)*SW,SH);y.stroke();}
- const [a,b]=cov();$('pc').textContent='拍到 '+Math.round(a*100)+'%';$('pc2').textContent='两处 '+Math.round(b*100)+'%';
+ const [a,b]=cov();$('pc').textContent='扫过 '+Math.round(a*100)+'%';$('pc2').textContent='有照片 '+Math.round(b*100)+'%（'+shots.length+' 张）';
 }
 
 // ---- 提示：慢一点 > 别原地转 > 横过来 > 哪里还空 ----
 const DIRS=['前方','右前方','右边','右后方','后面','左后方','左边','左前方'];
 function hints(t,rate,f){
  let msg='',warn=false;
- if(rate>45){fastSince=fastSince||t;if(t-fastSince>300){msg='慢一点';warn=true;}}else fastSince=0;
+ if(phase==='photo'){
+  const k=shots.length;
+  if(k>=6&&shots[k-1].steps-shots[k-6].steps<2&&t-lastShot<1500){msg='这个位置拍够了，换个地方';}
+  else if(rate>=12&&rate<60&&inView(f,col(R,0),col(R,1),.8).filter(c=>!c.ph).length>=3)msg='停住，会自动拍';
+  else if(t-lastHint>5000){const sec=new Array(8).fill(0);let head=Math.atan2(f[0],f[1]);
+   for(const c of cells){if(c.ph||c.e0<0)continue;let d=c.az-head;d=((d%(2*Math.PI))+2*Math.PI)%(2*Math.PI);sec[Math.round(d/(Math.PI/4))%8]+=c.w;}
+   let best=-1,bv=.5;for(let i=0;i<8;i++)if(sec[i]>bv){bv=sec[i];best=i;}
+   msg=best<0?'黄点基本补完了，可以点“完成”':(best===0?'前面还有黄点，停住拍':DIRS[best]+'还有黄点');lastHint=t;}
+  if(msg){$('hint').textContent=msg;$('hint').className='';$('hint').style.opacity=1;if(msg!==lastSay){lastSay=msg;log.hints.push([Math.round(now()),msg]);if(!msg.startsWith('停住'))say(msg);}}
+  return;}
+ if(rate>90){fastSince=fastSince||t;if(t-fastSince>300){msg='慢一点';warn=true;}}else fastSince=0;
  if(!msg&&sharpBest>0&&sharpNow<.35*sharpBest&&rate<60){blurSince=blurSince||t;if(t-blurSince>800){msg='画面糊了，停一下等它对焦';warn=true;}}else blurSince=0;
- if(!msg&&yawHist.length>20){let turn=0;for(let i=1;i<yawHist.length;i++){let d=yawHist[i][1]-yawHist[i-1][1];if(d>Math.PI)d-=2*Math.PI;if(d<-Math.PI)d+=2*Math.PI;turn+=d;}
+ if(false&&yawHist.length>20){let turn=0;for(let i=1;i<yawHist.length;i++){let d=yawHist[i][1]-yawHist[i-1][1];if(d>Math.PI)d-=2*Math.PI;if(d<-Math.PI)d+=2*Math.PI;turn+=d;}
   const walked=yawHist[yawHist.length-1][2]-yawHist[0][2];if(Math.abs(turn)>Math.PI/2&&walked<2){msg='别原地转，边走边拍';warn=true;}}
  if(!msg&&innerHeight>innerWidth&&!demo())msg='把手机横过来';
- if(!msg&&t-lastHint>7000&&now()>15000){
+ if(!msg&&t-lastHint>6000&&now()>8000){
   const up=cells.filter(c=>c.lat>30*D2R),dn=cells.filter(c=>c.lat<-30*D2R),fr=a=>a.filter(c=>c.e0>=0).length/a.length;
   const sec=new Array(8).fill(0),tot=new Array(8).fill(0);let head=Math.atan2(f[0],f[1]);
-  for(const c of cells){if(Math.abs(c.lat)>30*D2R)continue;let d=c.az-head;d=((d%(2*Math.PI))+2*Math.PI)%(2*Math.PI);const k=Math.round(d/(Math.PI/4))%8;tot[k]++;if(c.e0>=0&&c.e1-c.e0>=1)sec[k]++;}
+  for(const c of cells){if(Math.abs(c.lat)>30*D2R)continue;let d=c.az-head;d=((d%(2*Math.PI))+2*Math.PI)%(2*Math.PI);const k=Math.round(d/(Math.PI/4))%8;tot[k]++;if(c.e0>=0)sec[k]++;}
   let worst=-1,wv=.6;for(let k=1;k<8;k++){const v=sec[k]/tot[k];if(v<wv){wv=v;worst=k;}}
-  if(worst>0)msg=DIRS[worst]+'还空着，走过去拍';else if(fr(up)<.3)msg='稍微抬头，让墙和天花板的交界线进画面';else if(fr(dn)<.5)msg='低头扫一下桌面和地面';
+  if(worst>0)msg=DIRS[worst]+'还没扫到';else if(fr(up)<.3)msg='稍微抬头，让墙和天花板的交界线进画面';else if(fr(dn)<.5)msg='低头扫一下桌面和地面';
   if(msg)lastHint=t;}
  if(msg){$('hint').textContent=msg;$('hint').className=warn?'warn':'';$('hint').style.opacity=1;
   if(msg!==lastSay){lastSay=msg;log.hints.push([Math.round(now()),msg]);say(msg);}}
@@ -249,7 +275,7 @@ function check(){
 // ---- 录制 ----
 let sharpHist=[],wake=null,trackInfo=null,camId='',sensorsOn=false,sharpBest=0,sharpNow=0;
 const sc=document.createElement('canvas');sc.width=320;sc.height=180;const sx=sc.getContext('2d',{willReadFrequently:true});
-function reset(){R0warn=0;cells.forEach(c=>{c.e0=c.e1=-1;});log={orient:[],motion:[],frames:[],hints:[],sharp:[]};segs=[];pending=0;bytes=0;steps=0;epoch=0;lastHint=0;}
+function reset(){R0warn=0;phase='scan';shots=[];lastShot=0;steadySince=0;cells.forEach(c=>{c.e0=c.e1=-1;c.ph=0;});log={orient:[],motion:[],frames:[],hints:[],sharp:[]};segs=[];pending=0;bytes=0;steps=0;epoch=0;lastHint=0;}
 async function start(){
  reset();
  if(demo()){showHud();$('rec').hidden=true;$('stop').hidden=false;t0=performance.now();running=true;return;}
@@ -294,7 +320,7 @@ async function setFocus(tr,pt){
 async function listLenses(){
  try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
   let back=ds.filter(d=>/back|rear|environment|后/i.test(d.label));if(!back.length)back=ds;
-  lenses=back;$('lensinfo').textContent='第9版 · 摄像头 '+ds.length+' 个，后置 '+back.length+' 个';$('lens').hidden=lenses.length<2||running;}catch(e){}
+  lenses=back;$('lensinfo').textContent='第10版 · 摄像头 '+ds.length+' 个，后置 '+back.length+' 个';$('lens').hidden=lenses.length<2||running;}catch(e){}
 }
 async function pickLens(){
  if(running||lenses.length<2)return;
@@ -329,8 +355,8 @@ async function record(){
  if(!stream)return;reset();
  mime=($('fmt').value==='mp4'?['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp8','video/webm']:['video/webm;codecs=vp8','video/webm','video/mp4;codecs=avc1','video/mp4']).find(m=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m))||'';
  try{wake=await navigator.wakeLock.request('screen');}catch(e){}
- t0=performance.now();running=true;newRec();$('rec').hidden=true;$('lens').hidden=true;$('stop').hidden=false;
- $('hint').textContent='朝房间中间，开始慢慢走';$('hint').className='';
+ t0=performance.now();running=true;newRec();$('rec').hidden=true;$('lens').hidden=true;$('ph').hidden=false;$('stop').hidden=true;
+ $('hint').textContent='快速扫一圈，把球涂满黄点';$('hint').className='';
  const v=$('pv');
  if(v.requestVideoFrameCallback){const cb=(n,md)=>{if(running){log.frames.push([Math.round(n-t0),+md.mediaTime.toFixed(4),md.presentedFrames]);v.requestVideoFrameCallback(cb);}};v.requestVideoFrameCallback(cb);}
  setTimeout(()=>{if(running&&!R)$('hint').textContent='没收到转向数据，网格球不会动，视频照常录';},2500);
@@ -344,26 +370,46 @@ function newRec(){
  r.onstop=()=>{seg.t_end_ms=Math.round(now());pending--;if(!running&&pending<=0)finish();};
  rec=r;r.start(1000);
 }
-function stop(){if(!running)return;running=false;if(rec&&rec.state!=='inactive')rec.stop();else finish();}
+function toPhoto(){if(!running)return;phase='photo';phT=now();if(rec&&rec.state!=='inactive')rec.stop();$('ph').hidden=true;$('shot').hidden=false;$('stop').hidden=false;
+ $('hint').textContent='对准黄点停住，会自动拍照';$('hint').className='';$('hint').style.opacity=1;lastHint=performance.now();}
+function stop(){if(!running)return;running=false;if(rec&&rec.state!=='inactive')rec.stop();else if(pending<=0)finish();}
 function finish(){
  if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('pv').hidden=true;try{wake&&wake.release();}catch(e){}
  $('hud').hidden=true;$('s2').hidden=false;
  const dur=now(),[a,b]=cov(),d=new Date(),p=n=>String(n).padStart(2,'0'),base=`scan_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
  $('sum').textContent=`时长 ${fmt(dur)}，走了约 ${steps} 步。`;
- $('stats').innerHTML=`<div><b>${Math.round(a*100)}%</b>方向拍到</div><div><b>${Math.round(b*100)}%</b>走动后又拍到</div><div><b>${(bytes/1048576).toFixed(1)} MB</b>视频共 ${segs.filter(g=>g.chunks.length).length} 段，每分钟约 ${(bytes/1048576/Math.max(dur/60000,.01)).toFixed(1)} MB</div>`;
+ $('stats').innerHTML=`<div><b>${Math.round(a*100)}%</b>扫过</div><div><b>${Math.round(b*100)}%</b>有照片（${shots.length} 张）</div><div><b>${(bytes/1048576).toFixed(1)} MB</b>扫描视频共 ${segs.filter(g=>g.chunks.length).length} 段，每分钟约 ${(bytes/1048576/Math.max(dur/60000,.01)).toFixed(1)} MB</div>`;
  const meta={version:1,ended:d.toString(),duration_ms:Math.round(dur),video_mime:mime,bitrate:+$('q').value.split('|')[0],fps_asked:+($('q').value.split('|')[2]||30),orient_source:src||'none',orient_format:src==='quat'?'t,qx,qy,qz,qw':'t,alpha,beta,gamma',motion_format:'t,rr_alpha,rr_beta,rr_gamma(deg/s),ag_x,ag_y,ag_z(m/s2)',frames_format:'t_ms,mediaTime_s,presentedFrames',sharp_format:'t_ms,画面中心拉普拉斯方差',track:trackInfo,steps,coverage:{seen:+a.toFixed(3),two_places:+b.toFixed(3)},note:'t 是从开始录制起的毫秒；不含定位'};
  const files=[];
  const ext=mime.includes('mp4')?'.mp4':'.webm',vs=segs.filter(g=>g.chunks.length);
  vs.forEach((g,i)=>{g.file=base+(vs.length>1?'_'+(i+1):'')+ext;files.push(new File(g.chunks,g.file,{type:mime||'video/webm'}));});
  meta.segments=vs.map(g=>({file:g.file,t_start_ms:g.t_start_ms,t_end_ms:g.t_end_ms,mb:+(g.bytes/1048576).toFixed(2)}));
+ meta.photos=shots.map(({blob,...m})=>m);meta.photo_phase_start_ms=Math.round(phT);meta.coverage={scanned:+a.toFixed(3),photo:+b.toFixed(3)};
  files.push(new File([JSON.stringify({meta,...log})],base+'_sensors.json',{type:'application/json'}));
+ if(shots.length)zipStore(shots.map(s=>({name:s.file,blob:s.blob}))).then(z=>{const zf=new File([z],base+'_photos.zip',{type:'application/zip'});files.unshift(zf);renderSaves(files);});
+ renderSaves(files);
+}
+function renderSaves(files){
  const box=$('saves');box.innerHTML='';
- for(const f of files){const a=document.createElement('a');a.className='btn';a.href=URL.createObjectURL(f);a.download=f.name;a.textContent='保存'+(f.name.endsWith('.json')?'转向记录':'视频')+'（'+(f.size/1048576).toFixed(1)+' MB）';box.appendChild(a);}
- if(navigator.canShare&&navigator.canShare({files})){const s=document.createElement('button');s.className='sec';s.textContent='分享两个文件…';s.onclick=()=>navigator.share({files}).catch(()=>{});box.appendChild(s);}
+ for(const f of files){const a=document.createElement('a');a.className='btn';a.href=URL.createObjectURL(f);a.download=f.name;a.textContent='保存'+(f.name.endsWith('.json')?'转向记录':f.name.endsWith('.zip')?'照片包':'扫描视频')+'（'+(f.size/1048576).toFixed(1)+' MB）';box.appendChild(a);}
+ if(navigator.canShare&&navigator.canShare({files})){const s=document.createElement('button');s.className='sec';s.textContent='一起分享…';s.onclick=()=>navigator.share({files}).catch(()=>{});box.appendChild(s);}
+}
+// 不压缩的 zip（照片本身已压缩）
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
+function crc32(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC[(c^u[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
+async function zipStore(list){
+ const parts=[],cen=[];let off=0;const d=new Date(),tm=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1),dt=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+ for(const it of list){const data=new Uint8Array(await it.blob.arrayBuffer()),nm=new TextEncoder().encode(it.name),crc=crc32(data);
+  const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(10,tm,true);h.setUint16(12,dt,true);h.setUint32(14,crc,true);h.setUint32(18,data.length,true);h.setUint32(22,data.length,true);h.setUint16(26,nm.length,true);
+  parts.push(h,nm,data);
+  const c=new DataView(new ArrayBuffer(46));c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(12,tm,true);c.setUint16(14,dt,true);c.setUint32(16,crc,true);c.setUint32(20,data.length,true);c.setUint32(24,data.length,true);c.setUint16(28,nm.length,true);c.setUint32(42,off,true);
+  cen.push(c,nm);off+=30+nm.length+data.length;}
+ const cs=cen.reduce((s,x)=>s+x.byteLength,0),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,list.length,true);e.setUint16(10,list.length,true);e.setUint32(12,cs,true);e.setUint32(16,off,true);
+ return new Blob([...parts,...cen,e],{type:'application/zip'});
 }
 function alertBox(m){$('hint').textContent=m;$('s0').querySelector('.sub').textContent=m;}
 
-$('go').onclick=start;$('stop').onclick=stop;$('rec').onclick=record;$('again').onclick=()=>{$('s2').hidden=true;$('s0').hidden=false;};
+$('go').onclick=start;$('stop').onclick=stop;$('rec').onclick=record;$('ph').onclick=toPhoto;$('shot').onclick=()=>shoot(true);$('again').onclick=()=>{$('s2').hidden=true;$('s0').hidden=false;};
 $('demoBtn').onclick=e=>{e.preventDefault();location.hash='demo';start();};
 $('sysCam').onchange=e=>{const f=e.target.files[0];if(!f)return;const mb=f.size/1048576,fb=$('fb');fb.textContent='录好了，'+mb.toFixed(1)+' MB'+(mb>30?'，超过 30 MB，下次分两段录。':'。')+' 保存后发给我：';
  const a=document.createElement('a');a.className='btn';a.style.marginTop='8px';a.href=URL.createObjectURL(f);const d=new Date(),p=n=>String(n).padStart(2,'0');a.download='scan_sys_'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes())+(f.name.match(/\.\w+$/)||['.mp4'])[0];a.textContent='保存视频';fb.appendChild(document.createElement('br'));fb.appendChild(a);};
