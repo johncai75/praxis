@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0f0d">
+<title>房间扫描原型</title>
+<style>
+/* 相机取景界面：全屏预览 + 右上角网格球 + 底部提示与按钮；深色固定一套 */
+:root{--bg:#0b0f0d;--ink:#eef3ef;--dim:#9aa7a0;--grey:#59625d;--yel:#f2c230;--grn:#34d27b;--red:#ff6a4d;--panel:rgba(11,15,13,.72)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"PingFang SC","HarmonyOS Sans SC","Noto Sans CJK SC",sans-serif;overflow:hidden}
+video#pv{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.screen{position:fixed;inset:0;overflow-y:auto;padding:max(24px,env(safe-area-inset-top)) max(5vw,16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(5vw,16px,env(safe-area-inset-left));background:var(--bg)}
+.wrap{max-width:640px;margin:0 auto}
+h1{font-size:30px;line-height:1.1;margin:8px 0 6px;letter-spacing:-.02em}
+.sub{color:var(--dim);margin:0 0 18px}
+ol{padding-left:1.3em;margin:0 0 18px}
+ol li{margin:4px 0}
+.chk{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;background:#141a17;border:1px solid #232b27;border-radius:10px;padding:12px 14px;margin:0 0 18px;font-size:14px}
+.ok{color:var(--grn)}.bad{color:var(--red)}.mid{color:var(--yel)}
+label{display:block;font-size:14px;color:var(--dim);margin:0 0 6px}
+select{font:16px system-ui;width:100%;padding:10px;border-radius:8px;background:#141a17;color:var(--ink);border:1px solid #2e3833;margin:0 0 18px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+button,.btn{font:600 17px system-ui;border:0;border-radius:999px;padding:14px 26px;min-height:48px;background:var(--grn);color:#062814;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+button.sec,.btn.sec{background:#27302c;color:var(--ink)}
+button:active{transform:scale(.97)}
+.small{font-size:13px;color:var(--dim)}
+#hud{position:fixed;inset:0;pointer-events:none}
+#top{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left))}
+.pill{background:var(--panel);border-radius:12px;padding:8px 12px;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill b{font-size:22px;display:block;line-height:1.1}
+#ballbox{background:var(--panel);border-radius:16px;padding:8px;text-align:center}
+#ball{width:170px;height:170px;display:block}
+#strip{width:170px;height:34px;display:block;margin-top:6px;border-radius:4px}
+#hint{position:absolute;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--panel);border-radius:14px;padding:10px 18px;font:600 20px system-ui;max-width:86vw;text-align:center;transition:opacity .3s}
+#hint.warn{background:rgba(255,106,77,.9);color:#fff}
+#bot{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:12px;padding:0 16px max(16px,env(safe-area-inset-bottom));pointer-events:auto}
+#stop{background:var(--red);color:#fff}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 16px}
+.thumbs button{padding:0;flex-direction:column;align-items:stretch;border-radius:10px;background:#141a17;color:var(--ink);font:14px system-ui;overflow:hidden;border:1px solid #2e3833}
+.thumbs canvas{width:100%;display:block;background:#000}
+.thumbs span{padding:6px 8px;text-align:left;overflow-wrap:anywhere}
+.sb{width:110px;height:6px;border-radius:3px;background:#2e3833;margin:6px 0 2px;overflow:hidden}
+.sb i{display:block;height:100%;width:0;background:var(--grn);transition:width .2s}
+#ring{position:absolute;width:64px;height:64px;margin:-32px 0 0 -32px;border:2px solid var(--yel);border-radius:50%;animation:rp .9s ease-out forwards}
+@keyframes rp{from{transform:scale(1.4);opacity:1}to{transform:scale(1);opacity:0}}
+.legend{font-size:12px;color:var(--dim);margin-top:4px;line-height:1.35}
+.sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin:0 3px 0 6px;vertical-align:0}
+.stat{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:10px;margin:0 0 18px}
+.stat div{background:#141a17;border-radius:10px;padding:10px 12px}
+.stat b{font-size:24px;display:block}
+@media (max-height:480px){#ball{width:118px;height:118px}#strip{width:118px}#hint{font-size:17px;bottom:calc(76px + env(safe-area-inset-bottom))}#bot button{min-height:44px;padding:10px 22px}}
+</style>
+</head>
+<body>
+<video id="pv" playsinline muted autoplay hidden></video>
+
+<section class="screen" id="s0">
+ <div class="wrap">
+  <h1>房间扫描原型 <span style="font-size:16px;color:var(--yel)">第 5 版</span></h1>
+  <p class="sub">录一段 5 分钟以内的视频，同时记下手机转向。右上角的网格球会随着你拍到的方向一格格变色。</p>
+  <ol>
+   <li>手机<b>横过来</b>，镜头朝向房间中间。</li>
+   <li><b>边走边拍</b>，沿墙绕一整圈，别站在原地转。</li>
+   <li>每面墙从对面拍一次；走到桌子旁低头扫过桌面。</li>
+   <li>慢一点，转身时尤其慢。</li>
+   <li>球上灰色的地方还没拍到；黄色拍到一次；绿色是走动后又拍到了。</li>
+   <li>打开相机后，屏幕上黑边里面的就是会录下来的范围。太近的话把缩放拉到最小，或者点“选镜头”换广角（浏览器给了才有）；糊的话点一下画面对焦。满意了再开始录。</li>
+  </ol>
+  <div class="chk" id="chk"></div>
+  <label for="q">画质（你那边单个文件上传上限约 30 MB）</label>
+  <select id="q">
+   <option value="800000|720">省空间 960×720：约 6 MB/分钟，5 分钟约 30 MB</option>
+   <option value="1500000|720">标准 960×720：约 11 MB/分钟，2 分半约 28 MB</option>
+   <option value="2500000|1080" selected>清晰 1440×1080：约 18 MB/分钟，1 分半约 28 MB</option>
+   <option value="5000000|1080">高清 1440×1080：约 36 MB/分钟，会超过 30 MB，只用来对比清晰度</option>
+  </select>
+  <div class="row">
+   <button id="go">打开相机</button>
+   <a class="btn sec" href="#demo" id="demoBtn">看演示</a>
+  </div>
+  <div class="chk" style="display:block;margin-top:18px">
+   <b>另一条路：用系统相机录</b>
+   <p class="small" style="margin:4px 0 10px">画面和平时拍视频一样（1 倍、防抖都在），但录的时候没有网格球和语音提示。录完发给我，我算出哪里漏了，再告诉你补拍哪里。</p>
+   <label class="btn sec" for="sysCam" style="width:auto">用系统相机录</label>
+   <input type="file" accept="video/*" capture="environment" id="sysCam" hidden>
+   <p class="small" id="fb" style="margin:8px 0 0"></p>
+  </div>
+  <p class="small">页面不上传任何东西。录完由你保存到手机，再自己决定发不发。保存的数据里没有定位。</p>
+ </div>
+</section>
+
+<div id="hud" hidden>
+ <div id="top">
+  <div class="pill"><b id="tm">0:00</b><span id="sz">0 MB</span><br><span id="cam" class="small"></span><br><span id="lensinfo" class="small"></span><br><span id="zinfo" class="small"></span><div class="sb"><i id="sbar"></i></div><span class="small">清晰度 <span id="sval">-</span></span><div id="zrow" hidden style="pointer-events:auto"><input type="range" id="zoom" style="width:110px"><span class="small">缩放</span></div></div>
+  <div id="ballbox">
+   <canvas id="ball" width="300" height="300"></canvas>
+   <canvas id="strip" width="300" height="68"></canvas>
+   <div class="legend"><span class="sw" style="background:var(--grey)"></span>未拍<span class="sw" style="background:var(--yel)"></span>一次<span class="sw" style="background:var(--grn)"></span>两处</div>
+   <div class="pill" style="background:none;padding:2px 0 0"><span id="pc">0%</span> · <span id="pc2">0%</span></div>
+  </div>
+ </div>
+ <div id="hint">朝房间中间，开始慢慢走</div>
+ <div id="bot"><button class="sec" id="lens" hidden>选镜头</button><button id="rec">开始录制</button><button id="stop" hidden>停止</button></div>
+ <div id="ring" hidden></div>
+</div>
+
+<section class="screen" id="pick" hidden style="z-index:5">
+ <div class="wrap">
+  <h1 style="font-size:26px">选一个镜头</h1>
+  <p class="sub">点视野最宽、能看到最多东西的那个。选过以后会记住。</p>
+  <div class="thumbs" id="thumbs"></div>
+  <button class="sec" id="pickCancel">取消</button>
+ </div>
+</section>
+
+<section class="screen" id="s2" hidden>
+ <div class="wrap">
+  <h1>录好了</h1>
+  <p class="sub" id="sum"></p>
+  <div class="stat" id="stats"></div>
+  <div class="row" id="saves"></div>
+  <p class="small" style="margin-top:14px">两个文件都要：视频是画面，另一个是转向记录（时间戳对得上视频）。保存后把两个一起发给我就行。</p>
+  <div class="row" style="margin-top:10px"><button class="sec" id="again">再录一段</button></div>
+ </div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const D2R=Math.PI/180, MAXMS=5*60*1000, WARN_MB=28;
+const HALF_LONG=30*D2R; let HALF_SHORT=22*D2R; // 主摄约 60°×40° 视角，取八成算"拍到"
+const demo=()=>location.hash==='#demo';
+
+// ---- 网格球：仰角 -75°..75° 每 15° 一圈，每圈按周长分格 ----
+const cells=[];
+for(let b=0;b<10;b++){const lat=(-75+15*b+7.5)*D2R,n=Math.max(6,Math.round(24*Math.cos(lat)));
+ for(let i=0;i<n;i++){const az=(i+.5)/n*2*Math.PI;cells.push({lat,az,w:Math.cos(lat)/n*24,v:[Math.cos(lat)*Math.sin(az),Math.cos(lat)*Math.cos(az),Math.sin(lat)],e0:-1,e1:-1});}}
+const W_ALL=cells.reduce((s,c)=>s+c.w,0);
+
+// ---- 状态 ----
+let R=null, src='', rec=null, chunks=[], bytes=0, t0=0, running=false, stream=null, mime='';
+let log={orient:[],motion:[],frames:[],hints:[]}, steps=0, epoch=0, lastStepT=0, accEma=9.8, accHi=false;
+let rateHist=[], yawHist=[], lastHint=0, lastSay='', fastSince=0, lastSharp=0, blurSince=0, lenses=[];
+
+// ---- 姿态 → 旋转矩阵（设备坐标 → 地面坐标：x 东 y 北 z 上）----
+function fromEuler(a,b,g){a*=D2R;b*=D2R;g*=D2R;const ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b),cg=Math.cos(g),sg=Math.sin(g);
+ return [[ca*cg-sa*sb*sg,-cb*sa,ca*sg+cg*sa*sb],[cg*sa+ca*sb*sg,ca*cb,sa*sg-ca*cg*sb],[-cb*sg,sb,cb*cg]];}
+function fromQuat(x,y,z,w){return [[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w)],[2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w)],[2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)]];}
+const col=(M,j)=>[M[0][j],M[1][j],M[2][j]], dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const now=()=>performance.now()-t0;
+
+function onEuler(e){if(src==='quat'||e.alpha==null)return;src='euler';R=fromEuler(e.alpha,e.beta,e.gamma);if(running)log.orient.push([Math.round(now()),+e.alpha.toFixed(2),+e.beta.toFixed(2),+e.gamma.toFixed(2)]);}
+function onMotion(e){const r=e.rotationRate||{},g=e.accelerationIncludingGravity||{},t=performance.now();
+ const rate=Math.hypot(r.alpha||0,r.beta||0,r.gamma||0);rateHist.push([t,rate]);
+ const m=Math.hypot(g.x||0,g.y||0,g.z||0);if(m){accEma=accEma*.95+m*.05;const d=m-accEma;
+  if(!accHi&&d>1.3&&t-lastStepT>300){accHi=true;lastStepT=t;steps++;if(steps%3===0)epoch++;}if(d<.3)accHi=false;}
+ if(running)log.motion.push([Math.round(now()),+(r.alpha||0).toFixed(1),+(r.beta||0).toFixed(1),+(r.gamma||0).toFixed(1),+(g.x||0).toFixed(2),+(g.y||0).toFixed(2),+(g.z||0).toFixed(2)]);}
+
+async function startSensors(){
+ if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission){try{await DeviceOrientationEvent.requestPermission();}catch(e){}}
+ if(typeof DeviceMotionEvent!=='undefined'&&DeviceMotionEvent.requestPermission){try{await DeviceMotionEvent.requestPermission();}catch(e){}}
+ addEventListener('deviceorientation',onEuler);addEventListener('devicemotion',onMotion);
+ try{if('RelativeOrientationSensor' in window){const s=new RelativeOrientationSensor({frequency:60});
+  s.onreading=()=>{const q=s.quaternion;if(!q)return;src='quat';R=fromQuat(q[0],q[1],q[2],q[3]);if(running)log.orient.push([Math.round(now()),...q.map(v=>+v.toFixed(5))]);};
+  s.onerror=()=>{if(src==='quat')src='';};s.start();}}catch(e){}
+}
+
+// ---- 每帧：涂格子、画球、给提示 ----
+function frame(){
+ const t=performance.now();
+ if(demo()&&running){const k=now()/1000;R=fromEuler((-k*7)%360,88+22*Math.sin(k*.9),0);if(Math.floor(k*1.7)>steps){steps++;if(steps%3===0)epoch++;}rateHist.push([t,Math.abs(22*.9*Math.cos(k*.9))+7]);}
+ rateHist=rateHist.filter(x=>t-x[0]<400);const rate=rateHist.length?rateHist.reduce((s,x)=>s+x[1],0)/rateHist.length:0;
+ if(R&&running){const f=col(R,2).map(v=>-v),dy=col(R,1),dx=col(R,0);
+  if(rate<90)for(const c of cells){const z=dot(c.v,f);if(z<=.2)continue;
+   if(Math.abs(Math.atan2(dot(c.v,dy),z))<HALF_LONG&&Math.abs(Math.atan2(dot(c.v,dx),z))<HALF_SHORT){if(c.e0<0)c.e0=epoch;c.e1=epoch;}}
+  yawHist.push([t,Math.atan2(f[0],f[1]),steps]);yawHist=yawHist.filter(x=>t-x[0]<5000);
+  hints(t,rate,f);}
+ if(stream&&t-lastSharp>250&&$('pv').readyState>=2){lastSharp=t;sampleSharp();}
+ draw();
+ if(running){const el=now();$('tm').textContent=fmt(el);$('sz').textContent=(bytes/1048576).toFixed(1)+' MB';if(el>=MAXMS)stop();}else if(stream)$('tm').textContent='预览';
+ requestAnimationFrame(frame);
+}
+const fmt=ms=>Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0');
+function cov(){let a=0,b=0;for(const c of cells){if(c.e0>=0)a+=c.w;if(c.e0>=0&&c.e1-c.e0>=1)b+=c.w;}return[a/W_ALL,b/W_ALL];}
+
+function screenAxes(){const th=((screen.orientation&&screen.orientation.angle)||window.orientation||0)*D2R;
+ // 屏幕右、屏幕上在设备坐标里的方向
+ return {r:[Math.cos(th),-Math.sin(th),0],u:[Math.sin(th),Math.cos(th),0]};}
+
+const CG='#59625d',CY='#f2c230',CN='#34d27b';
+function colorOf(c){return c.e0<0?CG:(c.e1-c.e0>=1?CN:CY);}
+function draw(){
+ const cv=$('ball'),x=cv.getContext('2d'),W=cv.width,H=cv.height,rad=W/2-6;x.clearRect(0,0,W,H);
+ x.fillStyle='#161d19';x.beginPath();x.arc(W/2,H/2,rad,0,7);x.fill();
+ if(R){const f=col(R,2).map(v=>-v),A=screenAxes(),sr=[0,1,2].map(i=>dot(R[i],A.r)),su=[0,1,2].map(i=>dot(R[i],A.u));
+  // 以当前镜头方向为中心的全向鱼眼：中心＝正前方，边缘＝正后方
+  for(const c of cells){const z=dot(c.v,f),ang=Math.acos(Math.max(-1,Math.min(1,z))),px=dot(c.v,sr),py=dot(c.v,su),n=Math.hypot(px,py)||1,rr=ang/Math.PI*rad;
+   const s=Math.max(7,17*(1-ang/Math.PI*.6));x.fillStyle=colorOf(c);x.fillRect(W/2+px/n*rr-s/2,H/2-py/n*rr-s/2,s,s);}
+  x.strokeStyle='#fff';x.lineWidth=2;const fw=HALF_LONG/Math.PI*rad,fh=HALF_SHORT/Math.PI*rad,land=Math.abs(A.r[1])>.5;
+  x.strokeRect(W/2-(land?fw:fh),H/2-(land?fh:fw),2*(land?fw:fh),2*(land?fh:fw));
+  x.fillStyle='#fff';x.font='bold 20px system-ui';x.textAlign='center';x.fillText('后',W/2,22);
+ }else{x.fillStyle='#9aa7a0';x.font='22px system-ui';x.textAlign='center';x.fillText('等待转向数据',W/2,H/2+7);}
+ // 全景条：横向 360°，纵向仰角
+ const st=$('strip'),y=st.getContext('2d'),SW=st.width,SH=st.height;y.fillStyle='#161d19';y.fillRect(0,0,SW,SH);
+ for(const c of cells){const n=Math.max(6,Math.round(24*Math.cos(c.lat))),cw=SW/n,row=Math.round((c.lat/D2R+75-7.5)/15);
+  y.fillStyle=colorOf(c);y.fillRect(c.az/(2*Math.PI)*SW-cw/2+.5,SH-(row+1)*SH/10+.5,cw-1,SH/10-1);}
+ if(R){const f=col(R,2).map(v=>-v);let az=Math.atan2(f[0],f[1]);if(az<0)az+=2*Math.PI;y.strokeStyle='#fff';y.lineWidth=2;y.beginPath();y.moveTo(az/(2*Math.PI)*SW,0);y.lineTo(az/(2*Math.PI)*SW,SH);y.stroke();}
+ const [a,b]=cov();$('pc').textContent='拍到 '+Math.round(a*100)+'%';$('pc2').textContent='两处 '+Math.round(b*100)+'%';
+}
+
+// ---- 提示：慢一点 > 别原地转 > 横过来 > 哪里还空 ----
+const DIRS=['前方','右前方','右边','右后方','后面','左后方','左边','左前方'];
+function hints(t,rate,f){
+ let msg='',warn=false;
+ if(rate>60){fastSince=fastSince||t;if(t-fastSince>300){msg='慢一点';warn=true;}}else fastSince=0;
+ if(!msg&&sharpBest>0&&sharpNow<.35*sharpBest&&rate<60){blurSince=blurSince||t;if(t-blurSince>800){msg='画面糊了，停一下等它对焦';warn=true;}}else blurSince=0;
+ if(!msg&&yawHist.length>20){let turn=0;for(let i=1;i<yawHist.length;i++){let d=yawHist[i][1]-yawHist[i-1][1];if(d>Math.PI)d-=2*Math.PI;if(d<-Math.PI)d+=2*Math.PI;turn+=d;}
+  const walked=yawHist[yawHist.length-1][2]-yawHist[0][2];if(Math.abs(turn)>Math.PI/2&&walked<2){msg='别原地转，边走边拍';warn=true;}}
+ if(!msg&&innerHeight>innerWidth&&!demo())msg='把手机横过来';
+ if(!msg&&t-lastHint>7000&&now()>15000){
+  const up=cells.filter(c=>c.lat>30*D2R),dn=cells.filter(c=>c.lat<-30*D2R),fr=a=>a.filter(c=>c.e0>=0).length/a.length;
+  const sec=new Array(8).fill(0),tot=new Array(8).fill(0);let head=Math.atan2(f[0],f[1]);
+  for(const c of cells){if(Math.abs(c.lat)>30*D2R)continue;let d=c.az-head;d=((d%(2*Math.PI))+2*Math.PI)%(2*Math.PI);const k=Math.round(d/(Math.PI/4))%8;tot[k]++;if(c.e0>=0&&c.e1-c.e0>=1)sec[k]++;}
+  let worst=-1,wv=.6;for(let k=1;k<8;k++){const v=sec[k]/tot[k];if(v<wv){wv=v;worst=k;}}
+  if(worst>0)msg=DIRS[worst]+'还空着，走过去拍';else if(fr(up)<.5)msg='抬头拍墙顶和天花板';else if(fr(dn)<.5)msg='低头扫一下桌面和地面';
+  if(msg)lastHint=t;}
+ if(msg){$('hint').textContent=msg;$('hint').className=warn?'warn':'';$('hint').style.opacity=1;
+  if(msg!==lastSay){lastSay=msg;log.hints.push([Math.round(now()),msg]);say(msg);}}
+ else if(t-lastHint>4000){$('hint').style.opacity=0;lastSay='';}
+}
+let lastSpeak=0;function say(m){try{const t=performance.now();if(t-lastSpeak<2500||!speechSynthesis)return;lastSpeak=t;const u=new SpeechSynthesisUtterance(m);u.lang='zh-CN';u.rate=1.1;speechSynthesis.cancel();speechSynthesis.speak(u);}catch(e){}}
+
+// ---- 自检 ----
+function check(){
+ const rows=[['安全连接（摄像头和陀螺仪都要）',isSecureContext],['摄像头接口',!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)],['录像接口',typeof MediaRecorder!=='undefined'],['转向传感器接口',typeof DeviceOrientationEvent!=='undefined'||'RelativeOrientationSensor' in window]];
+ $('chk').innerHTML=rows.map(([k,v])=>`<span class="${v?'ok':'bad'}">${v?'✓':'✗'}</span><span>${k}</span>`).join('');
+ if(!rows[1][1]||!rows[0][1])$('fb').textContent='这个浏览器拿不到摄像头，只能走这条路。';
+}
+
+// ---- 录制 ----
+let wake=null,trackInfo=null,camId='',sensorsOn=false,sharpBest=0,sharpNow=0;
+const sc=document.createElement('canvas');sc.width=320;sc.height=180;const sx=sc.getContext('2d',{willReadFrequently:true});
+function reset(){cells.forEach(c=>{c.e0=c.e1=-1;});log={orient:[],motion:[],frames:[],hints:[],sharp:[]};chunks=[];bytes=0;steps=0;epoch=0;lastHint=0;}
+async function start(){
+ reset();
+ if(demo()){showHud();$('rec').hidden=true;$('stop').hidden=false;t0=performance.now();running=true;return;}
+ if(!sensorsOn){sensorsOn=true;await startSensors();}
+ try{camId=localStorage.getItem('scanCam')||'';}catch(e){}
+ if(!await openCam(camId))return;
+ sharpBest=0;showHud();$('rec').hidden=false;$('stop').hidden=true;
+ $('hint').textContent='点一下画面可以对焦；糊的话试试换镜头';$('hint').className='';$('hint').style.opacity=1;
+ await listLenses();
+ let saved='';try{saved=localStorage.getItem('scanCam')||'';}catch(e){}
+ if(!saved&&lenses.length>1)pickLens();
+}
+async function openCam(id){
+ if(stream)stream.getTracks().forEach(t=>t.stop());
+ const h=+$('q').value.split('|')[1];
+ const vc={width:{ideal:Math.round(h*4/3)},height:{ideal:h},aspectRatio:{ideal:4/3},frameRate:{ideal:30}};
+ if(id)vc.deviceId={exact:id};else vc.facingMode={ideal:'environment'};
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:vc});}
+ catch(e){if(id){try{localStorage.removeItem('scanCam');}catch(_){}return openCam('');}alertBox('拿不到摄像头：'+(e.name||e));return false;}
+ const tr=stream.getVideoTracks()[0];await setFocus(tr,null);
+ const g=tr.getSettings();camId=g.deviceId||id;
+ trackInfo={width:g.width,height:g.height,frameRate:g.frameRate,focusMode:g.focusMode||'',label:tr.label};
+ const caps=tr.getCapabilities?tr.getCapabilities():{},z=$('zoom');
+ if(caps.zoom&&caps.zoom.max>caps.zoom.min){try{await tr.applyConstraints({advanced:[{zoom:caps.zoom.min}]});}catch(e){}
+  z.min=caps.zoom.min;z.max=caps.zoom.max;z.step=caps.zoom.step||.1;z.value=caps.zoom.min;$('zrow').hidden=false;}else $('zrow').hidden=true;
+ $('zinfo').textContent=caps.zoom?'缩放范围 '+(+caps.zoom.min).toFixed(1)+'–'+(+caps.zoom.max).toFixed(1)+'×，已设为 '+(+caps.zoom.min).toFixed(1)+'×':'浏览器不让网页调缩放';
+ camText();
+ const v=$('pv');v.srcObject=stream;v.hidden=false;await v.play().catch(()=>{});sharpBest=0;
+ return true;
+}
+function camText(){if(!stream)return;const g=stream.getVideoTracks()[0].getSettings();$('cam').textContent=g.width+'×'+g.height+' · '+focusText(g.focusMode)+(g.zoom?' · '+(+g.zoom).toFixed(1)+'×':'');
+ const asp=g.width&&g.height?Math.min(g.width,g.height)/Math.max(g.width,g.height):.75;HALF_SHORT=Math.atan(Math.tan(HALF_LONG)*asp);}
+const focusText=m=>({continuous:'自动对焦','single-shot':'单次对焦',manual:'手动对焦',none:'定焦'}[m]||'对焦方式未知');
+async function setFocus(tr,pt){
+ const caps=tr.getCapabilities?tr.getCapabilities():{},modes=caps.focusMode||[];
+ try{
+  if(pt){const c={pointsOfInterest:[pt]};if(modes.includes('single-shot'))c.focusMode='single-shot';await tr.applyConstraints({advanced:[c]});
+   if(modes.includes('continuous'))setTimeout(()=>tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{}),3000);}
+  else if(modes.includes('continuous'))await tr.applyConstraints({advanced:[{focusMode:'continuous'}]});
+ }catch(e){}
+}
+async function listLenses(){
+ try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+  let back=ds.filter(d=>/back|rear|environment|后/i.test(d.label));if(!back.length)back=ds;
+  lenses=back;$('lensinfo').textContent='第5版 · 摄像头 '+ds.length+' 个，后置 '+back.length+' 个';$('lens').hidden=lenses.length<2||running;}catch(e){}
+}
+async function pickLens(){
+ if(running||lenses.length<2)return;
+ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
+ $('pick').hidden=false;const box=$('thumbs');box.innerHTML='';
+ for(let i=0;i<lenses.length;i++){const d=lenses[i],b=document.createElement('button'),c=document.createElement('canvas'),sp=document.createElement('span');
+  c.width=320;c.height=240;sp.textContent='镜头 '+(i+1)+(d.deviceId===camId?'（刚才用的）':'');b.append(c,sp);box.appendChild(b);
+  b.onclick=async()=>{$('pick').hidden=true;try{localStorage.setItem('scanCam',d.deviceId);}catch(e){}await openCam(d.deviceId);};
+  try{const st=await navigator.mediaDevices.getUserMedia({audio:false,video:{deviceId:{exact:d.deviceId},width:{ideal:640},height:{ideal:480}}});
+   const v=document.createElement('video');v.muted=true;v.playsInline=true;v.srcObject=st;await v.play();await new Promise(r=>setTimeout(r,700));
+   const k=Math.min(320/v.videoWidth,240/v.videoHeight),w=v.videoWidth*k,h=v.videoHeight*k;c.getContext('2d').drawImage(v,(320-w)/2,(240-h)/2,w,h);st.getTracks().forEach(t=>t.stop());}
+  catch(e){sp.textContent+='（打不开）';}}
+}
+$('lens').onclick=pickLens;
+$('pickCancel').onclick=()=>{$('pick').hidden=true;openCam(camId);};
+$('zoom').oninput=e=>{const tr=stream&&stream.getVideoTracks()[0];if(tr)tr.applyConstraints({advanced:[{zoom:+e.target.value}]}).then(camText).catch(()=>{});};
+$('pv').addEventListener('click',e=>{if(!stream)return;const v=$('pv'),r=v.getBoundingClientRect(),vw=v.videoWidth,vh=v.videoHeight;if(!vw)return;
+ const k=Math.max(r.width/vw,r.height/vh),x=(e.clientX-r.left-(r.width-vw*k)/2)/(vw*k),y=(e.clientY-r.top-(r.height-vh*k)/2)/(vh*k);
+ const ring=$('ring');ring.hidden=true;ring.style.left=e.clientX+'px';ring.style.top=e.clientY+'px';void ring.offsetWidth;ring.hidden=false;
+ setFocus(stream.getVideoTracks()[0],{x:Math.min(1,Math.max(0,x)),y:Math.min(1,Math.max(0,y))});sharpBest*=.5;});
+function sampleSharp(){
+ const v=$('pv'),vw=v.videoWidth,vh=v.videoHeight;if(!vw)return;
+ try{sx.drawImage(v,(vw-320)/2,(vh-180)/2,320,180,0,0,320,180);}catch(e){return;}
+ const d=sx.getImageData(0,0,320,180).data,g=new Float32Array(320*180);
+ for(let i=0,p=0;i<g.length;i++,p+=4)g[i]=.299*d[p]+.587*d[p+1]+.114*d[p+2];
+ let s=0,s2=0,n=0;for(let y=1;y<179;y++)for(let x=1;x<319;x++){const i=y*320+x,l=4*g[i]-g[i-1]-g[i+1]-g[i-320]-g[i+320];s+=l;s2+=l*l;n++;}
+ sharpNow=s2/n-(s/n)**2;sharpBest=Math.max(sharpBest*.998,sharpNow);
+ $('sbar').style.width=Math.round(100*Math.min(1,sharpNow/(sharpBest||1)))+'%';$('sval').textContent=Math.round(sharpNow);
+ if(running)log.sharp.push([Math.round(now()),Math.round(sharpNow)]);
+}
+async function record(){
+ if(!stream)return;reset();
+ mime=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'].find(m=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m))||'';
+ rec=new MediaRecorder(stream,{mimeType:mime||undefined,videoBitsPerSecond:+$('q').value.split('|')[0]});
+ rec.ondataavailable=e=>{if(e.data&&e.data.size){chunks.push(e.data);bytes+=e.data.size;if(bytes>WARN_MB*1048576&&!rec._w){rec._w=1;$('hint').textContent='快到 30 MB 了，可以收尾';$('hint').style.opacity=1;}}};
+ rec.onstop=finish;
+ try{wake=await navigator.wakeLock.request('screen');}catch(e){}
+ t0=performance.now();rec.start(1000);running=true;$('rec').hidden=true;$('lens').hidden=true;$('stop').hidden=false;
+ $('hint').textContent='朝房间中间，开始慢慢走';$('hint').className='';
+ const v=$('pv');
+ if(v.requestVideoFrameCallback){const cb=(n,md)=>{if(running){log.frames.push([Math.round(n-t0),+md.mediaTime.toFixed(4),md.presentedFrames]);v.requestVideoFrameCallback(cb);}};v.requestVideoFrameCallback(cb);}
+ setTimeout(()=>{if(running&&!R)$('hint').textContent='没收到转向数据，网格球不会动，视频照常录';},2500);
+}
+function showHud(){$('s0').hidden=true;$('s2').hidden=true;$('hud').hidden=false;try{screen.orientation.lock('landscape').catch(()=>{});}catch(e){}}
+function stop(){if(!running)return;running=false;if(rec&&rec.state!=='inactive')rec.stop();else finish();}
+function finish(){
+ if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('pv').hidden=true;try{wake&&wake.release();}catch(e){}
+ $('hud').hidden=true;$('s2').hidden=false;
+ const dur=now(),[a,b]=cov(),d=new Date(),p=n=>String(n).padStart(2,'0'),base=`scan_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
+ $('sum').textContent=`时长 ${fmt(dur)}，走了约 ${steps} 步。`;
+ $('stats').innerHTML=`<div><b>${Math.round(a*100)}%</b>方向拍到</div><div><b>${Math.round(b*100)}%</b>走动后又拍到</div><div><b>${(bytes/1048576).toFixed(1)} MB</b>视频大小</div>`;
+ const meta={version:1,ended:d.toString(),duration_ms:Math.round(dur),video_mime:mime,bitrate:+$('q').value.split('|')[0],orient_source:src||'none',orient_format:src==='quat'?'t,qx,qy,qz,qw':'t,alpha,beta,gamma',motion_format:'t,rr_alpha,rr_beta,rr_gamma(deg/s),ag_x,ag_y,ag_z(m/s2)',frames_format:'t_ms,mediaTime_s,presentedFrames',sharp_format:'t_ms,画面中心拉普拉斯方差',track:trackInfo,steps,coverage:{seen:+a.toFixed(3),two_places:+b.toFixed(3)},note:'t 是从开始录制起的毫秒；不含定位'};
+ const files=[];
+ if(chunks.length)files.push(new File(chunks,base+(mime.includes('mp4')?'.mp4':'.webm'),{type:mime||'video/webm'}));
+ files.push(new File([JSON.stringify({meta,...log})],base+'_sensors.json',{type:'application/json'}));
+ const box=$('saves');box.innerHTML='';
+ for(const f of files){const a=document.createElement('a');a.className='btn';a.href=URL.createObjectURL(f);a.download=f.name;a.textContent='保存'+(f.name.endsWith('.json')?'转向记录':'视频')+'（'+(f.size/1048576).toFixed(1)+' MB）';box.appendChild(a);}
+ if(navigator.canShare&&navigator.canShare({files})){const s=document.createElement('button');s.className='sec';s.textContent='分享两个文件…';s.onclick=()=>navigator.share({files}).catch(()=>{});box.appendChild(s);}
+}
+function alertBox(m){$('hint').textContent=m;$('s0').querySelector('.sub').textContent=m;}
+
+$('go').onclick=start;$('stop').onclick=stop;$('rec').onclick=record;$('again').onclick=()=>{$('s2').hidden=true;$('s0').hidden=false;};
+$('demoBtn').onclick=e=>{e.preventDefault();location.hash='demo';start();};
+$('sysCam').onchange=e=>{const f=e.target.files[0];if(!f)return;const mb=f.size/1048576,fb=$('fb');fb.textContent='录好了，'+mb.toFixed(1)+' MB'+(mb>30?'，超过 30 MB，下次分两段录。':'。')+' 保存后发给我：';
+ const a=document.createElement('a');a.className='btn';a.style.marginTop='8px';a.href=URL.createObjectURL(f);const d=new Date(),p=n=>String(n).padStart(2,'0');a.download='scan_sys_'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes())+(f.name.match(/\.\w+$/)||['.mp4'])[0];a.textContent='保存视频';fb.appendChild(document.createElement('br'));fb.appendChild(a);};
+check();requestAnimationFrame(frame);
+if(demo())start();
+}
+</script>
+</body>
+</html>
