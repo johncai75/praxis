@@ -59,13 +59,13 @@ button:active{transform:scale(.97)}
 
 <section class="screen" id="s0">
  <div class="wrap">
-  <h1>房间扫描原型 <span style="font-size:16px;color:var(--yel)">第 8 版</span></h1>
+  <h1>房间扫描原型 <span style="font-size:16px;color:var(--yel)">第 9 版</span></h1>
   <p class="sub">录一段 5 分钟以内的视频，同时记下手机转向。右上角的网格球会随着你拍到的方向一格格变色。</p>
   <ol>
    <li>手机<b>横过来</b>，镜头朝向房间中间。</li>
    <li><b>边走边拍</b>，沿墙绕一整圈，别站在原地转。</li>
    <li>每面墙从对面拍一次；走到桌子旁低头扫过桌面。</li>
-   <li><b>走两步，停一下，再慢慢扫</b>。网格球只在手机稳住、画面清楚的时候才涂色，转得快或者糊了就不算。</li>
+   <li><b>走两步，停一下，再慢慢扫</b>。转得太快时网格球不涂色。</li>
    <li>球上灰色的地方还没拍到；黄色拍到一次；绿色是走动后又拍到了。</li>
    <li>打开相机后，屏幕上黑边里面的就是会录下来的范围。太近的话把缩放拉到最小，或者点“选镜头”换广角（浏览器给了才有）；糊的话点一下画面对焦。满意了再开始录。</li>
   </ol>
@@ -180,7 +180,7 @@ function frame(){
  if(demo()&&running){const k=now()/1000;R=fromEuler((-k*7)%360,88+22*Math.sin(k*.9),0);if(Math.floor(k*1.7)>steps){steps++;if(steps%3===0)epoch++;}rateHist.push([t,Math.abs(22*.9*Math.cos(k*.9))+7]);}
  rateHist=rateHist.filter(x=>t-x[0]<400);const rate=rateHist.length?rateHist.reduce((s,x)=>s+x[1],0)/rateHist.length:0;
  if(R&&running){const f=col(R,2).map(v=>-v),dy=col(R,1),dx=col(R,0);
-  if(rate<30&&!(sharpBest>0&&sharpNow<.4*sharpBest))for(const c of cells){const z=dot(c.v,f);if(z<=.2)continue;
+  if(rate<40)for(const c of cells){const z=dot(c.v,f);if(z<=.2)continue;
    if(Math.abs(Math.atan2(dot(c.v,dy),z))<HALF_LONG&&Math.abs(Math.atan2(dot(c.v,dx),z))<HALF_SHORT){if(c.e0<0)c.e0=epoch;c.e1=epoch;}}
   yawHist.push([t,Math.atan2(f[0],f[1]),steps]);yawHist=yawHist.filter(x=>t-x[0]<5000);
   hints(t,rate,f);}
@@ -247,7 +247,7 @@ function check(){
 }
 
 // ---- 录制 ----
-let wake=null,trackInfo=null,camId='',sensorsOn=false,sharpBest=0,sharpNow=0;
+let sharpHist=[],wake=null,trackInfo=null,camId='',sensorsOn=false,sharpBest=0,sharpNow=0;
 const sc=document.createElement('canvas');sc.width=320;sc.height=180;const sx=sc.getContext('2d',{willReadFrequently:true});
 function reset(){R0warn=0;cells.forEach(c=>{c.e0=c.e1=-1;});log={orient:[],motion:[],frames:[],hints:[],sharp:[]};segs=[];pending=0;bytes=0;steps=0;epoch=0;lastHint=0;}
 async function start(){
@@ -294,7 +294,7 @@ async function setFocus(tr,pt){
 async function listLenses(){
  try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
   let back=ds.filter(d=>/back|rear|environment|后/i.test(d.label));if(!back.length)back=ds;
-  lenses=back;$('lensinfo').textContent='第8版 · 摄像头 '+ds.length+' 个，后置 '+back.length+' 个';$('lens').hidden=lenses.length<2||running;}catch(e){}
+  lenses=back;$('lensinfo').textContent='第9版 · 摄像头 '+ds.length+' 个，后置 '+back.length+' 个';$('lens').hidden=lenses.length<2||running;}catch(e){}
 }
 async function pickLens(){
  if(running||lenses.length<2)return;
@@ -321,7 +321,7 @@ function sampleSharp(){
  const d=sx.getImageData(0,0,320,180).data,g=new Float32Array(320*180);
  for(let i=0,p=0;i<g.length;i++,p+=4)g[i]=.299*d[p]+.587*d[p+1]+.114*d[p+2];
  let s=0,s2=0,n=0;for(let y=1;y<179;y++)for(let x=1;x<319;x++){const i=y*320+x,l=4*g[i]-g[i-1]-g[i+1]-g[i-320]-g[i+320];s+=l;s2+=l*l;n++;}
- sharpNow=s2/n-(s/n)**2;sharpBest=Math.max(sharpBest*.998,sharpNow);
+ sharpNow=s2/n-(s/n)**2;{const tt=performance.now();sharpHist.push([tt,sharpNow]);sharpHist=sharpHist.filter(x=>tt-x[0]<4000);sharpBest=Math.max(...sharpHist.map(x=>x[1]));}
  $('sbar').style.width=Math.round(100*Math.min(1,sharpNow/(sharpBest||1)))+'%';$('sval').textContent=Math.round(sharpNow);
  if(running)log.sharp.push([Math.round(now()),Math.round(sharpNow)]);
 }
