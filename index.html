@@ -59,7 +59,7 @@ button:active{transform:scale(.97)}
 
 <section class="screen" id="s0">
  <div class="wrap">
-  <h1>房间扫描原型 <span style="font-size:16px;color:var(--yel)">第 5 版</span></h1>
+  <h1>房间扫描原型 <span style="font-size:16px;color:var(--yel)">第 6 版</span></h1>
   <p class="sub">录一段 5 分钟以内的视频，同时记下手机转向。右上角的网格球会随着你拍到的方向一格格变色。</p>
   <ol>
    <li>手机<b>横过来</b>，镜头朝向房间中间。</li>
@@ -142,6 +142,7 @@ const W_ALL=cells.reduce((s,c)=>s+c.w,0);
 
 // ---- 状态 ----
 let R=null, src='', rec=null, chunks=[], bytes=0, t0=0, running=false, stream=null, mime='';
+let R0warn=0, lastMT=0, accLp=0, STEP_THR=.45;
 let log={orient:[],motion:[],frames:[],hints:[]}, steps=0, epoch=0, lastStepT=0, accEma=9.8, accHi=false;
 let rateHist=[], yawHist=[], lastHint=0, lastSay='', fastSince=0, lastSharp=0, blurSince=0, lenses=[];
 
@@ -155,8 +156,9 @@ const now=()=>performance.now()-t0;
 function onEuler(e){if(src==='quat'||e.alpha==null)return;src='euler';R=fromEuler(e.alpha,e.beta,e.gamma);if(running)log.orient.push([Math.round(now()),+e.alpha.toFixed(2),+e.beta.toFixed(2),+e.gamma.toFixed(2)]);}
 function onMotion(e){const r=e.rotationRate||{},g=e.accelerationIncludingGravity||{},t=performance.now();
  const rate=Math.hypot(r.alpha||0,r.beta||0,r.gamma||0);rateHist.push([t,rate]);
- const m=Math.hypot(g.x||0,g.y||0,g.z||0);if(m){accEma=accEma*.95+m*.05;const d=m-accEma;
-  if(!accHi&&d>1.3&&t-lastStepT>300){accHi=true;lastStepT=t;steps++;if(steps%3===0)epoch++;}if(d<.3)accHi=false;}
+ const m=Math.hypot(g.x||0,g.y||0,g.z||0);if(m){const dt=Math.min(.1,Math.max(.005,(t-(lastMT||t-16))/1000));lastMT=t;
+  if(!accLp){accLp=m;accEma=m;}accLp+=(m-accLp)*(1-Math.exp(-dt/.06));accEma+=(m-accEma)*(1-Math.exp(-dt/.8));const d=accLp-accEma;
+  if(!accHi&&d>STEP_THR&&t-lastStepT>330){accHi=true;lastStepT=t;steps++;if(steps%3===0)epoch++;}if(d<STEP_THR*.3)accHi=false;}
  if(running)log.motion.push([Math.round(now()),+(r.alpha||0).toFixed(1),+(r.beta||0).toFixed(1),+(r.gamma||0).toFixed(1),+(g.x||0).toFixed(2),+(g.y||0).toFixed(2),+(g.z||0).toFixed(2)]);}
 
 async function startSensors(){
@@ -180,7 +182,7 @@ function frame(){
   hints(t,rate,f);}
  if(stream&&t-lastSharp>250&&$('pv').readyState>=2){lastSharp=t;sampleSharp();}
  draw();
- if(running){const el=now();$('tm').textContent=fmt(el);$('sz').textContent=(bytes/1048576).toFixed(1)+' MB';if(el>=MAXMS)stop();}else if(stream)$('tm').textContent='预览';
+ if(running){const el=now();$('tm').textContent=fmt(el);$('sz').textContent=(bytes/1048576).toFixed(1)+' MB · '+steps+' 步';if(el>20000&&steps<3&&!R0warn){R0warn=1;$('hint').textContent='没检测到走路，绿点出不来；边走边拍';$('hint').className='warn';$('hint').style.opacity=1;lastHint=performance.now();}if(el>=MAXMS)stop();}else if(stream)$('tm').textContent='预览';
  requestAnimationFrame(frame);
 }
 const fmt=ms=>Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0');
@@ -243,7 +245,7 @@ function check(){
 // ---- 录制 ----
 let wake=null,trackInfo=null,camId='',sensorsOn=false,sharpBest=0,sharpNow=0;
 const sc=document.createElement('canvas');sc.width=320;sc.height=180;const sx=sc.getContext('2d',{willReadFrequently:true});
-function reset(){cells.forEach(c=>{c.e0=c.e1=-1;});log={orient:[],motion:[],frames:[],hints:[],sharp:[]};chunks=[];bytes=0;steps=0;epoch=0;lastHint=0;}
+function reset(){R0warn=0;cells.forEach(c=>{c.e0=c.e1=-1;});log={orient:[],motion:[],frames:[],hints:[],sharp:[]};chunks=[];bytes=0;steps=0;epoch=0;lastHint=0;}
 async function start(){
  reset();
  if(demo()){showHud();$('rec').hidden=true;$('stop').hidden=false;t0=performance.now();running=true;return;}
@@ -288,7 +290,7 @@ async function setFocus(tr,pt){
 async function listLenses(){
  try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
   let back=ds.filter(d=>/back|rear|environment|后/i.test(d.label));if(!back.length)back=ds;
-  lenses=back;$('lensinfo').textContent='第5版 · 摄像头 '+ds.length+' 个，后置 '+back.length+' 个';$('lens').hidden=lenses.length<2||running;}catch(e){}
+  lenses=back;$('lensinfo').textContent='第6版 · 摄像头 '+ds.length+' 个，后置 '+back.length+' 个';$('lens').hidden=lenses.length<2||running;}catch(e){}
 }
 async function pickLens(){
  if(running||lenses.length<2)return;
