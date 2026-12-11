@@ -59,7 +59,7 @@ button:active{transform:scale(.97)}
 
 <section class="screen" id="s0">
  <div class="wrap">
-  <h1>房间扫描原型 <span style="font-size:16px;color:var(--yel)">第 6 版</span></h1>
+  <h1>房间扫描原型 <span style="font-size:16px;color:var(--yel)">第 7 版</span></h1>
   <p class="sub">录一段 5 分钟以内的视频，同时记下手机转向。右上角的网格球会随着你拍到的方向一格格变色。</p>
   <ol>
    <li>手机<b>横过来</b>，镜头朝向房间中间。</li>
@@ -70,12 +70,11 @@ button:active{transform:scale(.97)}
    <li>打开相机后，屏幕上黑边里面的就是会录下来的范围。太近的话把缩放拉到最小，或者点“选镜头”换广角（浏览器给了才有）；糊的话点一下画面对焦。满意了再开始录。</li>
   </ol>
   <div class="chk" id="chk"></div>
-  <label for="q">画质（你那边单个文件上传上限约 30 MB）</label>
+  <label for="q">画质（每秒 15 帧就够建模用；超过 25 MB 会自动切成下一段，每段都能单独上传）</label>
   <select id="q">
-   <option value="800000|720">省空间 960×720：约 6 MB/分钟，5 分钟约 30 MB</option>
-   <option value="1500000|720">标准 960×720：约 11 MB/分钟，2 分半约 28 MB</option>
-   <option value="2500000|1080" selected>清晰 1440×1080：约 18 MB/分钟，1 分半约 28 MB</option>
-   <option value="5000000|1080">高清 1440×1080：约 36 MB/分钟，会超过 30 MB，只用来对比清晰度</option>
+   <option value="600000|720|15">省空间 960×720：约 4.5 MB/分钟</option>
+   <option value="1200000|1080|15" selected>标准 1440×1080：约 9 MB/分钟（推荐）</option>
+   <option value="2500000|1080|30">清晰 1440×1080：约 18 MB/分钟</option>
   </select>
   <div class="row">
    <button id="go">打开相机</button>
@@ -130,7 +129,7 @@ button:active{transform:scale(.97)}
 <script>
 {
 const $=id=>document.getElementById(id);
-const D2R=Math.PI/180, MAXMS=5*60*1000, WARN_MB=28;
+const D2R=Math.PI/180, MAXMS=5*60*1000, SPLIT_MB=(location.hash==="#t"?0.1:25);
 const HALF_LONG=30*D2R; let HALF_SHORT=22*D2R; // 主摄约 60°×40° 视角，取八成算"拍到"
 const demo=()=>location.hash==='#demo';
 
@@ -141,7 +140,7 @@ for(let b=0;b<10;b++){const lat=(-75+15*b+7.5)*D2R,n=Math.max(6,Math.round(24*Ma
 const W_ALL=cells.reduce((s,c)=>s+c.w,0);
 
 // ---- 状态 ----
-let R=null, src='', rec=null, chunks=[], bytes=0, t0=0, running=false, stream=null, mime='';
+let R=null, src='', rec=null, segs=[], pending=0, bytes=0, t0=0, running=false, stream=null, mime='';
 let R0warn=0, lastMT=0, accLp=0, STEP_THR=.45;
 let log={orient:[],motion:[],frames:[],hints:[]}, steps=0, epoch=0, lastStepT=0, accEma=9.8, accHi=false;
 let rateHist=[], yawHist=[], lastHint=0, lastSay='', fastSince=0, lastSharp=0, blurSince=0, lenses=[];
@@ -245,7 +244,7 @@ function check(){
 // ---- 录制 ----
 let wake=null,trackInfo=null,camId='',sensorsOn=false,sharpBest=0,sharpNow=0;
 const sc=document.createElement('canvas');sc.width=320;sc.height=180;const sx=sc.getContext('2d',{willReadFrequently:true});
-function reset(){R0warn=0;cells.forEach(c=>{c.e0=c.e1=-1;});log={orient:[],motion:[],frames:[],hints:[],sharp:[]};chunks=[];bytes=0;steps=0;epoch=0;lastHint=0;}
+function reset(){R0warn=0;cells.forEach(c=>{c.e0=c.e1=-1;});log={orient:[],motion:[],frames:[],hints:[],sharp:[]};segs=[];pending=0;bytes=0;steps=0;epoch=0;lastHint=0;}
 async function start(){
  reset();
  if(demo()){showHud();$('rec').hidden=true;$('stop').hidden=false;t0=performance.now();running=true;return;}
@@ -261,7 +260,7 @@ async function start(){
 async function openCam(id){
  if(stream)stream.getTracks().forEach(t=>t.stop());
  const h=+$('q').value.split('|')[1];
- const vc={width:{ideal:Math.round(h*4/3)},height:{ideal:h},aspectRatio:{ideal:4/3},frameRate:{ideal:30}};
+ const vc={width:{ideal:Math.round(h*4/3)},height:{ideal:h},aspectRatio:{ideal:4/3},frameRate:{ideal:+($('q').value.split('|')[2]||30)}};
  if(id)vc.deviceId={exact:id};else vc.facingMode={ideal:'environment'};
  try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:vc});}
  catch(e){if(id){try{localStorage.removeItem('scanCam');}catch(_){}return openCam('');}alertBox('拿不到摄像头：'+(e.name||e));return false;}
@@ -290,7 +289,7 @@ async function setFocus(tr,pt){
 async function listLenses(){
  try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
   let back=ds.filter(d=>/back|rear|environment|后/i.test(d.label));if(!back.length)back=ds;
-  lenses=back;$('lensinfo').textContent='第6版 · 摄像头 '+ds.length+' 个，后置 '+back.length+' 个';$('lens').hidden=lenses.length<2||running;}catch(e){}
+  lenses=back;$('lensinfo').textContent='第7版 · 摄像头 '+ds.length+' 个，后置 '+back.length+' 个';$('lens').hidden=lenses.length<2||running;}catch(e){}
 }
 async function pickLens(){
  if(running||lenses.length<2)return;
@@ -324,27 +323,34 @@ function sampleSharp(){
 async function record(){
  if(!stream)return;reset();
  mime=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'].find(m=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m))||'';
- rec=new MediaRecorder(stream,{mimeType:mime||undefined,videoBitsPerSecond:+$('q').value.split('|')[0]});
- rec.ondataavailable=e=>{if(e.data&&e.data.size){chunks.push(e.data);bytes+=e.data.size;if(bytes>WARN_MB*1048576&&!rec._w){rec._w=1;$('hint').textContent='快到 30 MB 了，可以收尾';$('hint').style.opacity=1;}}};
- rec.onstop=finish;
  try{wake=await navigator.wakeLock.request('screen');}catch(e){}
- t0=performance.now();rec.start(1000);running=true;$('rec').hidden=true;$('lens').hidden=true;$('stop').hidden=false;
+ t0=performance.now();running=true;newRec();$('rec').hidden=true;$('lens').hidden=true;$('stop').hidden=false;
  $('hint').textContent='朝房间中间，开始慢慢走';$('hint').className='';
  const v=$('pv');
  if(v.requestVideoFrameCallback){const cb=(n,md)=>{if(running){log.frames.push([Math.round(n-t0),+md.mediaTime.toFixed(4),md.presentedFrames]);v.requestVideoFrameCallback(cb);}};v.requestVideoFrameCallback(cb);}
  setTimeout(()=>{if(running&&!R)$('hint').textContent='没收到转向数据，网格球不会动，视频照常录';},2500);
 }
 function showHud(){$('s0').hidden=true;$('s2').hidden=true;$('hud').hidden=false;try{screen.orientation.lock('landscape').catch(()=>{});}catch(e){}}
+function newRec(){
+ const r=new MediaRecorder(stream,{mimeType:mime||undefined,videoBitsPerSecond:+$('q').value.split('|')[0]}),seg={chunks:[],bytes:0,t_start_ms:Math.round(now())};
+ segs.push(seg);pending++;
+ r.ondataavailable=e=>{if(!e.data||!e.data.size)return;seg.chunks.push(e.data);seg.bytes+=e.data.size;bytes+=e.data.size;
+  if(running&&r===rec&&seg.bytes>SPLIT_MB*1048576){const old=r;newRec();old.stop();$('hint').textContent='已自动切到第 '+segs.length+' 段，接着拍';$('hint').className='';$('hint').style.opacity=1;lastHint=performance.now();}};
+ r.onstop=()=>{seg.t_end_ms=Math.round(now());pending--;if(!running&&pending<=0)finish();};
+ rec=r;r.start(1000);
+}
 function stop(){if(!running)return;running=false;if(rec&&rec.state!=='inactive')rec.stop();else finish();}
 function finish(){
  if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('pv').hidden=true;try{wake&&wake.release();}catch(e){}
  $('hud').hidden=true;$('s2').hidden=false;
  const dur=now(),[a,b]=cov(),d=new Date(),p=n=>String(n).padStart(2,'0'),base=`scan_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
  $('sum').textContent=`时长 ${fmt(dur)}，走了约 ${steps} 步。`;
- $('stats').innerHTML=`<div><b>${Math.round(a*100)}%</b>方向拍到</div><div><b>${Math.round(b*100)}%</b>走动后又拍到</div><div><b>${(bytes/1048576).toFixed(1)} MB</b>视频大小</div>`;
- const meta={version:1,ended:d.toString(),duration_ms:Math.round(dur),video_mime:mime,bitrate:+$('q').value.split('|')[0],orient_source:src||'none',orient_format:src==='quat'?'t,qx,qy,qz,qw':'t,alpha,beta,gamma',motion_format:'t,rr_alpha,rr_beta,rr_gamma(deg/s),ag_x,ag_y,ag_z(m/s2)',frames_format:'t_ms,mediaTime_s,presentedFrames',sharp_format:'t_ms,画面中心拉普拉斯方差',track:trackInfo,steps,coverage:{seen:+a.toFixed(3),two_places:+b.toFixed(3)},note:'t 是从开始录制起的毫秒；不含定位'};
+ $('stats').innerHTML=`<div><b>${Math.round(a*100)}%</b>方向拍到</div><div><b>${Math.round(b*100)}%</b>走动后又拍到</div><div><b>${(bytes/1048576).toFixed(1)} MB</b>视频共 ${segs.filter(g=>g.chunks.length).length} 段，每分钟约 ${(bytes/1048576/Math.max(dur/60000,.01)).toFixed(1)} MB</div>`;
+ const meta={version:1,ended:d.toString(),duration_ms:Math.round(dur),video_mime:mime,bitrate:+$('q').value.split('|')[0],fps_asked:+($('q').value.split('|')[2]||30),orient_source:src||'none',orient_format:src==='quat'?'t,qx,qy,qz,qw':'t,alpha,beta,gamma',motion_format:'t,rr_alpha,rr_beta,rr_gamma(deg/s),ag_x,ag_y,ag_z(m/s2)',frames_format:'t_ms,mediaTime_s,presentedFrames',sharp_format:'t_ms,画面中心拉普拉斯方差',track:trackInfo,steps,coverage:{seen:+a.toFixed(3),two_places:+b.toFixed(3)},note:'t 是从开始录制起的毫秒；不含定位'};
  const files=[];
- if(chunks.length)files.push(new File(chunks,base+(mime.includes('mp4')?'.mp4':'.webm'),{type:mime||'video/webm'}));
+ const ext=mime.includes('mp4')?'.mp4':'.webm',vs=segs.filter(g=>g.chunks.length);
+ vs.forEach((g,i)=>{g.file=base+(vs.length>1?'_'+(i+1):'')+ext;files.push(new File(g.chunks,g.file,{type:mime||'video/webm'}));});
+ meta.segments=vs.map(g=>({file:g.file,t_start_ms:g.t_start_ms,t_end_ms:g.t_end_ms,mb:+(g.bytes/1048576).toFixed(2)}));
  files.push(new File([JSON.stringify({meta,...log})],base+'_sensors.json',{type:'application/json'}));
  const box=$('saves');box.innerHTML='';
  for(const f of files){const a=document.createElement('a');a.className='btn';a.href=URL.createObjectURL(f);a.download=f.name;a.textContent='保存'+(f.name.endsWith('.json')?'转向记录':'视频')+'（'+(f.size/1048576).toFixed(1)+' MB）';box.appendChild(a);}
