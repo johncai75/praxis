@@ -60,12 +60,13 @@ button:active{transform:scale(.97)}
 
 <section class="screen" id="s0">
  <div class="wrap">
-  <h1>房间扫描原型 <span style="font-size:16px;color:var(--yel)">第 12 版</span></h1>
+  <h1>房间扫描原型 <span style="font-size:16px;color:var(--yel)">第 13 版</span></h1>
   <p class="sub">先快速扫一圈涂满黄点，再对着黄点停一下自动拍照补成绿点。右上角的网格球显示进度。</p>
   <ol>
-   <li><b>第一步 扫描</b>：镜头朝房间中间，快速扫一圈，把网格球涂满<b>黄点</b>。站着转也行。中途偶尔停住的瞬间，页面也会顺手拍一张清楚的，那片直接变绿。</li>
-   <li><b>第二步 补拍</b>：点“开始补拍”，对准黄点<b>停住</b>，页面会自动拍一张清楚的照片，那片变成<b>绿点</b>。</li>
-   <li>补拍时多换几个位置：墙角、墙中间、桌子旁。同一个位置拍够了会提示你换地方。</li>
+   <li>竖着拿、横着拿都行。<b>第一步 扫描</b>：镜头朝房间中间，快速扫一圈，把网格球涂满<b>黄点</b>。站着转也行。中途偶尔停住的瞬间，页面也会顺手拍一张清楚的，那片直接变绿。</li>
+   <li><b>第二步 补拍</b>：点“开始补拍”，对准黄点<b>停住</b>，页面会自动拍一张清楚的照片，那片先变成<b>浅绿</b>。</li>
+   <li>补拍要<b>一张接一张慢慢转</b>，每张和上一张重叠一大半，转太多会提示你往回转。白墙、天花板拍了也没用，页面会自动跳过（变白色）。</li>
+   <li>同一片地方要从<b>两个位置</b>各拍一次才算完成（深绿）；只拍过一次是浅绿。</li>
          <li>打开相机后，屏幕上黑边里面的就是会录下来的范围。太近的话把缩放拉到最小，或者点“选镜头”换广角（浏览器给了才有）；糊的话点一下画面对焦。满意了再开始录。</li>
   </ol>
   <div class="chk" id="chk"></div>
@@ -101,7 +102,7 @@ button:active{transform:scale(.97)}
   <div id="ballbox">
    <canvas id="ball" width="300" height="300"></canvas>
    <canvas id="strip" width="300" height="68"></canvas>
-   <div class="legend"><span class="sw" style="background:var(--grey)"></span>未扫<span class="sw" style="background:var(--yel)"></span>扫过<span class="sw" style="background:var(--grn)"></span>有照片</div>
+   <div class="legend"><span class="sw" style="background:var(--yel)"></span>扫过<span class="sw" style="background:#b6ecc4"></span>一处<span class="sw" style="background:var(--grn)"></span>两处<br><span class="sw" style="background:#d9dfdb"></span>白墙不用拍</div>
    <div class="pill" style="background:none;padding:2px 0 0"><span id="pc">0%</span> · <span id="pc2">0%</span></div>
   </div>
  </div>
@@ -141,14 +142,16 @@ const demo=()=>location.hash==='#demo';
 // ---- 网格球：仰角 -75°..75° 每 15° 一圈，每圈按周长分格 ----
 const cells=[];
 for(let b=0;b<10;b++){const lat=(-75+15*b+7.5)*D2R,n=Math.max(6,Math.round(24*Math.cos(lat)));
- for(let i=0;i<n;i++){const az=(i+.5)/n*2*Math.PI;cells.push({lat,az,w:Math.cos(lat)/n*24,v:[Math.cos(lat)*Math.sin(az),Math.cos(lat)*Math.cos(az),Math.sin(lat)],e0:-1,e1:-1});}}
-const W_ALL=cells.reduce((s,c)=>s+c.w,0);
+ for(let i=0;i<n;i++){const az=(i+.5)/n*2*Math.PI;cells.push({lat,az,need:lat>-60*D2R&&lat<45*D2R,w:Math.cos(lat)/n*24,v:[Math.cos(lat)*Math.sin(az),Math.cos(lat)*Math.cos(az),Math.sin(lat)],e0:-1,e1:-1});}}
+const W_ALL=cells.reduce((s,c)=>s+(c.need?c.w:0),0);
 
 // ---- 状态 ----
 let R=null, src='', rec=null, segs=[], pending=0, bytes=0, t0=0, running=false, stream=null, mime='';
 let R0warn=0, lastMT=0, accLp=0, STEP_THR=.45;
 let log={orient:[],motion:[],frames:[],hints:[]}, steps=0, epoch=0, lastStepT=0, accEma=9.8, accHi=false;
 let unsaved=false;addEventListener('beforeunload',e=>{if(unsaved){e.preventDefault();e.returnValue='';}});
+let lastTexT=0,lastTex=0,blankHintT=0,overlapHintT=0,lastDir=null,lastShotSteps=0;const BLANK=40;
+const todo=c=>c.need&&!c.blank&&!(c.pe1-c.pe0>=1);
 let phase='scan', shots=[], lastShot=0, steadySince=0, phT=0, shotBusy=false;
 let rateHist=[], yawHist=[], lastHint=0, lastSay='', fastSince=0, lastSharp=0, blurSince=0, lenses=[];
 
@@ -184,9 +187,12 @@ function frame(){
  if(R&&running){const f=col(R,2).map(v=>-v),dy=col(R,1),dx=col(R,0);
   const vis=inView(f,dx,dy,1);
   if(rate<60)for(const c of vis){if(c.e0<0)c.e0=epoch;c.e1=epoch;}
-  {if(rate<12){steadySince=steadySince||t;}else steadySince=0;
-   const need=inView(f,dx,dy,.8).filter(c=>!c.ph).length;
-   if(steadySince&&t-steadySince>350&&t-lastShot>800&&need>=3&&!shotBusy)shoot(false);}
+  if(rate<12){steadySince=steadySince||t;}else steadySince=0;
+  if(steadySince&&t-steadySince>350&&t-lastShot>800&&t-lastTexT>300&&!shotBusy){lastTexT=t;
+   const inner=inView(f,dx,dy,.8),need=inner.filter(todo).length,tex=texture();lastTex=tex;
+   if(tex<BLANK){for(const c of inner)if(!c.ph)c.blank=true;blankHintT=t;}
+   else if(need>=3){const ang=lastDir?Math.acos(Math.max(-1,Math.min(1,dot(f,lastDir))))/D2R:0,moved=steps-lastShotSteps>=2;
+    if(!lastDir||moved||(ang>=12&&ang<=35))shoot(false);else if(ang>35)overlapHintT=t;}}
   yawHist.push([t,Math.atan2(f[0],f[1]),steps]);yawHist=yawHist.filter(x=>t-x[0]<5000);
   hints(t,rate,f);}
  if(stream&&t-lastSharp>250&&$('pv').readyState>=2){lastSharp=t;sampleSharp();}
@@ -195,7 +201,11 @@ function frame(){
  requestAnimationFrame(frame);
 }
 const fmt=ms=>Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0');
-function cov(){let a=0,b=0;for(const c of cells){if(c.e0>=0)a+=c.w;if(c.ph)b+=c.w;}return[a/W_ALL,b/W_ALL];}
+function cov(){let a=0,b=0;for(const c of cells){if(!c.need)continue;if(c.e0>=0||c.blank)a+=c.w;if(!todo(c))b+=c.w;}return[a/W_ALL,b/W_ALL];}
+const txc=document.createElement('canvas'),txx=txc.getContext('2d',{willReadFrequently:true});
+function texture(){const v=$('pv'),vw=v.videoWidth,vh=v.videoHeight;if(!vw)return 999;const W=vw>vh?160:120,H=vw>vh?120:160;txc.width=W;txc.height=H;txx.drawImage(v,0,0,W,H);
+ const d=txx.getImageData(0,0,W,H).data,g=new Float32Array(W*H);for(let i=0,p=0;i<g.length;i++,p+=4)g[i]=.299*d[p]+.587*d[p+1]+.114*d[p+2];
+ let s=0,s2=0,n=0;for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x,l=4*g[i]-g[i-1]-g[i+1]-g[i-W]-g[i+W];s+=l;s2+=l*l;n++;}return s2/n-(s/n)**2;}
 function inView(f,dx,dy,k){const out=[];for(const c of cells){const z=dot(c.v,f);if(z<=.2)continue;
  if(Math.abs(Math.atan2(dot(c.v,dy),z))<HALF_LONG*k&&Math.abs(Math.atan2(dot(c.v,dx),z))<HALF_SHORT*k)out.push(c);}return out;}
 const shotCv=document.createElement('canvas');
@@ -203,7 +213,7 @@ function shoot(manual){
  const v=$('pv'),vw=v.videoWidth,vh=v.videoHeight;if(!vw||!R)return;shotBusy=true;lastShot=performance.now();
  shotCv.width=vw;shotCv.height=vh;shotCv.getContext('2d').drawImage(v,0,0,vw,vh);
  const Rm=R.map(r=>r.map(x=>+x.toFixed(5))),f=col(R,2).map(x=>-x),meta={file:'p_'+String(shots.length+1).padStart(3,'0')+'.jpg',t_ms:Math.round(now()),R:Rm,steps,sharp:Math.round(sharpNow),manual};
- for(const c of inView(f,col(R,0),col(R,1),.8)){c.ph++;if(c.e0<0)c.e0=epoch;}
+ for(const c of inView(f,col(R,0),col(R,1),.8)){c.ph++;if(c.e0<0)c.e0=epoch;if(c.pe0<0)c.pe0=epoch;c.pe1=epoch;c.blank=false;}lastDir=f;lastShotSteps=steps;meta.tex=Math.round(lastTex);
  const fl=$('flash');fl.style.transition='none';fl.style.opacity=.6;requestAnimationFrame(()=>{fl.style.transition='opacity .25s';fl.style.opacity=0;});
  try{navigator.vibrate&&navigator.vibrate(25);}catch(e){}
  shotCv.toBlob(b=>{shotBusy=false;if(b){meta.blob=b;meta.kb=Math.round(b.size/1024);shots.push(meta);}},'image/jpeg',.9);
@@ -213,8 +223,8 @@ function screenAxes(){const th=((screen.orientation&&screen.orientation.angle)||
  // 屏幕右、屏幕上在设备坐标里的方向
  return {r:[Math.cos(th),-Math.sin(th),0],u:[Math.sin(th),Math.cos(th),0]};}
 
-const CG='#59625d',CY='#f2c230',CN='#34d27b';
-function colorOf(c){return c.ph?CN:(c.e0<0?CG:CY);}
+const CG='#59625d',CY='#f2c230',CN='#34d27b',CL='#b6ecc4',CB='#d9dfdb',CX='#2a302d';
+function colorOf(c){if(!c.need)return CX;if(c.pe1-c.pe0>=1)return CN;if(c.ph)return CL;if(c.blank)return CB;return c.e0<0?CG:CY;}
 function draw(){
  const cv=$('ball'),x=cv.getContext('2d'),W=cv.width,H=cv.height,rad=W/2-6;x.clearRect(0,0,W,H);
  x.fillStyle='#161d19';x.beginPath();x.arc(W/2,H/2,rad,0,7);x.fill();
@@ -231,7 +241,7 @@ function draw(){
  for(const c of cells){const n=Math.max(6,Math.round(24*Math.cos(c.lat))),cw=SW/n,row=Math.round((c.lat/D2R+75-7.5)/15);
   y.fillStyle=colorOf(c);y.fillRect(c.az/(2*Math.PI)*SW-cw/2+.5,SH-(row+1)*SH/10+.5,cw-1,SH/10-1);}
  if(R){const f=col(R,2).map(v=>-v);let az=Math.atan2(f[0],f[1]);if(az<0)az+=2*Math.PI;y.strokeStyle='#fff';y.lineWidth=2;y.beginPath();y.moveTo(az/(2*Math.PI)*SW,0);y.lineTo(az/(2*Math.PI)*SW,SH);y.stroke();}
- const [a,b]=cov();$('pc').textContent='扫过 '+Math.round(a*100)+'%';$('pc2').textContent='有照片 '+Math.round(b*100)+'%（'+shots.length+' 张）';
+ const [a,b]=cov();$('pc').textContent='扫过 '+Math.round(a*100)+'%';$('pc2').textContent='完成 '+Math.round(b*100)+'%（'+shots.length+' 张）';
 }
 
 // ---- 提示：慢一点 > 别原地转 > 横过来 > 哪里还空 ----
@@ -240,21 +250,23 @@ function hints(t,rate,f){
  let msg='',warn=false;
  if(phase==='photo'){
   const k=shots.length;
-  if(k>=6&&shots[k-1].steps-shots[k-6].steps<2&&t-lastShot<1500){msg='这个位置拍够了，换个地方';}
-  else if(rate>=12&&rate<60&&inView(f,col(R,0),col(R,1),.8).filter(c=>!c.ph).length>=3)msg='停住，会自动拍';
+  if(t-overlapHintT<1500)msg='往回转一点，要和上一张有重叠';
+  else if(t-blankHintT<1500)msg='白墙，不用拍，转向别处';
+  else if(k>=6&&shots[k-1].steps-shots[k-6].steps<2&&t-lastShot<1500){msg='这个位置拍够了，换个地方';}
+  else if(rate>=12&&rate<60&&inView(f,col(R,0),col(R,1),.8).filter(todo).length>=3)msg='停住，会自动拍';
   else if(t-lastHint>5000){const sec=new Array(8).fill(0);let head=Math.atan2(f[0],f[1]);
-   for(const c of cells){if(c.ph||c.e0<0)continue;let d=c.az-head;d=((d%(2*Math.PI))+2*Math.PI)%(2*Math.PI);sec[Math.round(d/(Math.PI/4))%8]+=c.w;}
+   let lite=0,all=0;for(const c of cells){if(!todo(c))continue;all+=c.w;if(c.ph)lite+=c.w;let d=c.az-head;d=((d%(2*Math.PI))+2*Math.PI)%(2*Math.PI);sec[Math.round(d/(Math.PI/4))%8]+=c.w;}
    let best=-1,bv=.5;for(let i=0;i<8;i++)if(sec[i]>bv){bv=sec[i];best=i;}
-   msg=best<0?'黄点基本补完了，可以点“完成”':(best===0?'前面还有黄点，停住拍':DIRS[best]+'还有黄点');lastHint=t;}
+   msg=best<0?'基本拍完了，可以点“完成”':(lite>.6*all?'换个位置，把浅绿的地方再拍一遍':(best===0?'前面还要拍，停住':DIRS[best]+'还要拍'));lastHint=t;}
   if(msg){$('hint').textContent=msg;$('hint').className='';$('hint').style.opacity=1;if(msg!==lastSay){lastSay=msg;log.hints.push([Math.round(now()),msg]);if(!msg.startsWith('停住'))say(msg);}}
   return;}
  if(rate>90){fastSince=fastSince||t;if(t-fastSince>300){msg='慢一点';warn=true;}}else fastSince=0;
- if(!msg&&sharpBest>0&&sharpNow<.35*sharpBest&&rate<60){blurSince=blurSince||t;if(t-blurSince>800){msg='画面糊了，停一下等它对焦';warn=true;}}else blurSince=0;
+ if(false){blurSince=blurSince||t;if(t-blurSince>800){msg='画面糊了，停一下等它对焦';warn=true;}}else blurSince=0;
  if(false&&yawHist.length>20){let turn=0;for(let i=1;i<yawHist.length;i++){let d=yawHist[i][1]-yawHist[i-1][1];if(d>Math.PI)d-=2*Math.PI;if(d<-Math.PI)d+=2*Math.PI;turn+=d;}
   const walked=yawHist[yawHist.length-1][2]-yawHist[0][2];if(Math.abs(turn)>Math.PI/2&&walked<2){msg='别原地转，边走边拍';warn=true;}}
- if(!msg&&innerHeight>innerWidth&&!demo())msg='把手机横过来';
+ 
  if(!msg&&t-lastHint>6000&&now()>8000){
-  const up=cells.filter(c=>c.lat>30*D2R),dn=cells.filter(c=>c.lat<-30*D2R),fr=a=>a.filter(c=>c.e0>=0).length/a.length;
+  const up=cells.filter(c=>c.lat>30*D2R&&c.need),dn=cells.filter(c=>c.lat<-30*D2R),fr=a=>a.filter(c=>c.e0>=0).length/a.length;
   const sec=new Array(8).fill(0),tot=new Array(8).fill(0);let head=Math.atan2(f[0],f[1]);
   for(const c of cells){if(Math.abs(c.lat)>30*D2R)continue;let d=c.az-head;d=((d%(2*Math.PI))+2*Math.PI)%(2*Math.PI);const k=Math.round(d/(Math.PI/4))%8;tot[k]++;if(c.e0>=0)sec[k]++;}
   let worst=-1,wv=.6;for(let k=1;k<8;k++){const v=sec[k]/tot[k];if(v<wv){wv=v;worst=k;}}
@@ -276,7 +288,7 @@ function check(){
 // ---- 录制 ----
 let sharpHist=[],wake=null,trackInfo=null,camId='',sensorsOn=false,sharpBest=0,sharpNow=0;
 const sc=document.createElement('canvas');sc.width=320;sc.height=180;const sx=sc.getContext('2d',{willReadFrequently:true});
-function reset(){R0warn=0;phase='scan';shots=[];lastShot=0;steadySince=0;cells.forEach(c=>{c.e0=c.e1=-1;c.ph=0;});log={orient:[],motion:[],frames:[],hints:[],sharp:[]};segs=[];pending=0;bytes=0;steps=0;epoch=0;lastHint=0;}
+function reset(){R0warn=0;phase='scan';shots=[];lastShot=0;steadySince=0;cells.forEach(c=>{c.e0=c.e1=-1;c.ph=0;c.pe0=c.pe1=-1;c.blank=false;});lastDir=null;lastShotSteps=0;log={orient:[],motion:[],frames:[],hints:[],sharp:[]};segs=[];pending=0;bytes=0;steps=0;epoch=0;lastHint=0;}
 async function start(){
  reset();
  if(demo()){showHud();$('rec').hidden=true;$('stop').hidden=false;t0=performance.now();running=true;return;}
@@ -321,7 +333,7 @@ async function setFocus(tr,pt){
 async function listLenses(){
  try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
   let back=ds.filter(d=>/back|rear|environment|后/i.test(d.label));if(!back.length)back=ds;
-  lenses=back;$('lensinfo').textContent='第12版 · 摄像头 '+ds.length+' 个，后置 '+back.length+' 个';$('lens').hidden=lenses.length<2||running;}catch(e){}
+  lenses=back;$('lensinfo').textContent='第13版 · 摄像头 '+ds.length+' 个，后置 '+back.length+' 个';$('lens').hidden=lenses.length<2||running;}catch(e){}
 }
 async function pickLens(){
  if(running||lenses.length<2)return;
@@ -379,7 +391,7 @@ function finish(){
  $('hud').hidden=true;$('s2').hidden=false;
  const dur=now(),[a,b]=cov(),d=new Date(),p=n=>String(n).padStart(2,'0'),base=`scan_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
  $('sum').textContent=`时长 ${fmt(dur)}，走了约 ${steps} 步。`;
- $('stats').innerHTML=`<div><b>${Math.round(a*100)}%</b>扫过</div><div><b>${Math.round(b*100)}%</b>有照片（${shots.length} 张）</div><div><b>${(bytes/1048576).toFixed(1)} MB</b>扫描视频共 ${segs.filter(g=>g.chunks.length).length} 段，每分钟约 ${(bytes/1048576/Math.max(dur/60000,.01)).toFixed(1)} MB</div>`;
+ $('stats').innerHTML=`<div><b>${Math.round(a*100)}%</b>扫过</div><div><b>${Math.round(b*100)}%</b>完成（${shots.length} 张照片）</div><div><b>${(bytes/1048576).toFixed(1)} MB</b>扫描视频共 ${segs.filter(g=>g.chunks.length).length} 段，每分钟约 ${(bytes/1048576/Math.max(dur/60000,.01)).toFixed(1)} MB</div>`;
  const meta={version:1,ended:d.toString(),duration_ms:Math.round(dur),video_mime:mime,bitrate:+$('q').value.split('|')[0],fps_asked:+($('q').value.split('|')[2]||30),orient_source:src||'none',orient_format:src==='quat'?'t,qx,qy,qz,qw':'t,alpha,beta,gamma',motion_format:'t,rr_alpha,rr_beta,rr_gamma(deg/s),ag_x,ag_y,ag_z(m/s2)',frames_format:'t_ms,mediaTime_s,presentedFrames',sharp_format:'t_ms,画面中心拉普拉斯方差',track:trackInfo,steps,coverage:{seen:+a.toFixed(3),two_places:+b.toFixed(3)},note:'t 是从开始录制起的毫秒；不含定位'};
  const files=[];
  const ext=mime.includes('mp4')?'.mp4':'.webm',vs=segs.filter(g=>g.chunks.length);
