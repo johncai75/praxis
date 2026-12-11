@@ -60,10 +60,10 @@ button:active{transform:scale(.97)}
 
 <section class="screen" id="s0">
  <div class="wrap">
-  <h1>房间扫描原型 <span style="font-size:16px;color:var(--yel)">第 10 版</span></h1>
+  <h1>房间扫描原型 <span style="font-size:16px;color:var(--yel)">第 11 版</span></h1>
   <p class="sub">先快速扫一圈涂满黄点，再对着黄点停一下自动拍照补成绿点。右上角的网格球显示进度。</p>
   <ol>
-   <li><b>第一步 扫描</b>：镜头朝房间中间，快速扫一圈，把网格球涂满<b>黄点</b>。站着转也行。</li>
+   <li><b>第一步 扫描</b>：镜头朝房间中间，快速扫一圈，把网格球涂满<b>黄点</b>。站着转也行。中途偶尔停住的瞬间，页面也会顺手拍一张清楚的，那片直接变绿。</li>
    <li><b>第二步 补拍</b>：点“开始补拍”，对准黄点<b>停住</b>，页面会自动拍一张清楚的照片，那片变成<b>绿点</b>。</li>
    <li>补拍时多换几个位置：墙角、墙中间、桌子旁。同一个位置拍够了会提示你换地方。</li>
          <li>打开相机后，屏幕上黑边里面的就是会录下来的范围。太近的话把缩放拉到最小，或者点“选镜头”换广角（浏览器给了才有）；糊的话点一下画面对焦。满意了再开始录。</li>
@@ -183,7 +183,7 @@ function frame(){
  if(R&&running){const f=col(R,2).map(v=>-v),dy=col(R,1),dx=col(R,0);
   const vis=inView(f,dx,dy,1);
   if(rate<60)for(const c of vis){if(c.e0<0)c.e0=epoch;c.e1=epoch;}
-  if(phase==='photo'){if(rate<12){steadySince=steadySince||t;}else steadySince=0;
+  {if(rate<12){steadySince=steadySince||t;}else steadySince=0;
    const need=inView(f,dx,dy,.8).filter(c=>!c.ph).length;
    if(steadySince&&t-steadySince>350&&t-lastShot>800&&need>=3&&!shotBusy)shoot(false);}
   yawHist.push([t,Math.atan2(f[0],f[1]),steps]);yawHist=yawHist.filter(x=>t-x[0]<5000);
@@ -320,7 +320,7 @@ async function setFocus(tr,pt){
 async function listLenses(){
  try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
   let back=ds.filter(d=>/back|rear|environment|后/i.test(d.label));if(!back.length)back=ds;
-  lenses=back;$('lensinfo').textContent='第10版 · 摄像头 '+ds.length+' 个，后置 '+back.length+' 个';$('lens').hidden=lenses.length<2||running;}catch(e){}
+  lenses=back;$('lensinfo').textContent='第11版 · 摄像头 '+ds.length+' 个，后置 '+back.length+' 个';$('lens').hidden=lenses.length<2||running;}catch(e){}
 }
 async function pickLens(){
  if(running||lenses.length<2)return;
